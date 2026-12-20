@@ -1,4 +1,5 @@
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
+import { readSupabaseConfig } from "./supabase-config";
 import "./styles.css";
 
 const app = document.querySelector<HTMLDivElement>("#app");
@@ -75,22 +76,19 @@ class LedgerApp {
   }
 }
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
-const hasSupabaseConfig =
-  Boolean(supabaseUrl) &&
-  Boolean(supabaseAnonKey) &&
-  supabaseUrl !== "https://your-project.supabase.co" &&
-  supabaseAnonKey !== "your-public-anon-key";
+const supabaseConfig = readSupabaseConfig(
+  import.meta.env.VITE_SUPABASE_URL,
+  import.meta.env.VITE_SUPABASE_ANON_KEY,
+);
 
-if (!hasSupabaseConfig || !supabaseUrl || !supabaseAnonKey) {
+if (!supabaseConfig) {
   renderLogin(
     app,
     null,
     "Supabase is not configured. Add the project URL and public anon key to your environment.",
   );
 } else {
-  const client = createClient(supabaseUrl, supabaseAnonKey);
+  const client = createClient(supabaseConfig.url, supabaseConfig.publicKey);
   void new LedgerApp(app, client).start();
 }
 
@@ -123,7 +121,7 @@ function renderLogin(
           <span class="login-brand__name">
             <small>Institute of Computer Engineers of the Philippines</small>
             <small>Mapúa Malayan Colleges Laguna</small>
-            </span>
+          </span>
         </a>
         <div class="login-brand__copy">
           <p class="eyebrow eyebrow--light">FINANCE TEAM</p>
