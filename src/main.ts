@@ -124,7 +124,6 @@ function renderLogin(
           </span>
         </a>
         <div class="login-brand__copy">
-          <p class="eyebrow eyebrow--light">FINANCE TEAM</p>
           <h1>Financial Ledger</h1>
         </div>
         <footer class="login-brand__footer" aria-label="Social links">

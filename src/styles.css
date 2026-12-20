@@ -350,28 +350,48 @@ input:disabled {
 
 @media (max-width: 680px) {
   .login-layout {
+    position: relative;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
+    background: var(--color-red);
   }
 
   .login-brand {
+    position: absolute;
+    z-index: 0;
+    inset: 0;
+    display: block;
+    padding: 0;
+  }
+
+  .login-brand__identity,
+  .login-brand__copy,
+  .login-brand__footer {
     display: none;
   }
 
   .login-content {
+    position: relative;
+    z-index: 1;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto;
     align-items: stretch;
     place-items: initial;
     padding: max(1rem, env(safe-area-inset-top)) 1.25rem max(0.85rem, env(safe-area-inset-bottom));
+    background: transparent;
   }
 
   .login-content__inner {
+    padding: 1.5rem;
+    border: 1px solid var(--color-line);
+    border-radius: 6px;
+    background: var(--color-white);
     grid-row: 1;
     grid-column: 1;
     align-self: center;
     justify-self: center;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 16%);
   }
 
   .mobile-login-footer {
@@ -381,12 +401,12 @@ input:disabled {
     align-self: start;
     justify-self: center;
     gap: 0.75rem;
-    color: var(--color-red);
+    color: var(--color-white);
     font-size: 0.6rem;
   }
 
   .mobile-login-footer a:hover {
-    color: var(--color-red);
+    color: var(--color-yellow);
   }
 
   .mobile-login-footer a {
@@ -398,7 +418,11 @@ input:disabled {
   }
 
   .mobile-login-footer a::after {
-    background: var(--color-red);
+    background: var(--color-yellow);
+  }
+
+  .mobile-login-footer a:focus-visible {
+    outline-color: var(--color-yellow);
   }
 
   .login-content h2 {
