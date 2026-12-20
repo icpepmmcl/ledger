@@ -1,8 +1,8 @@
 # ICpEP-MMCL Ledger
 
-A small, mobile-friendly sign-in app for ICpEP-MMCL, built with TypeScript, Vite, and Supabase Auth.
+A mobile-friendly authentication portal for the ICpEP-MMCL Ledger, built with TypeScript, Vite, and Supabase Auth.
 
-The current app keeps the email/password sign-in screen. After authentication it shows a minimal “Hello World” page with a log-out button. Public sign-up and the finance dashboard are not included.
+The app provides an email/password sign-in screen and a signed-in account view with a log-out action. Public sign-up and the finance dashboard are not included.
 
 ## Supabase setup
 
@@ -12,7 +12,7 @@ The current app keeps the email/password sign-in screen. After authentication it
 4. In **Authentication → Rate Limits**, review the limits for **Sign-ups and sign-ins** and **Token endpoint requests**. Supabase enforces these limits, including on password sign-in requests. Public sign-up is disabled in this app, so no sign-up form is exposed. See the [Supabase Auth rate limits guide](https://supabase.com/docs/guides/auth/rate-limits) for current defaults and how to adjust them.
 5. Copy the project URL and its public publishable key (or legacy anon/public key) into the local environment file as described below.
 
-No database migration is needed for the current sign-in and Hello World flow. The finance schema and related UI have been removed from this minimal version.
+No database migration is needed for the current authentication flow. The finance schema and related UI have not yet been implemented.
 
 ## Run locally
 

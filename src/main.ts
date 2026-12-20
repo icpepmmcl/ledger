@@ -50,7 +50,7 @@ class LedgerApp {
     document.documentElement.classList.remove("login-active");
     this.root.innerHTML = `
       <main class="welcome-page">
-        <h1>Hello World</h1>
+        <h1>Ledger</h1>
         ${this.message ? `<p class="form-message" role="alert">${escapeHtml(this.message)}</p>` : ""}
         <button class="button button--primary" type="button" data-action="logout">Log out</button>
       </main>
@@ -103,7 +103,7 @@ function renderLogin(
       <section class="login-brand" aria-label="ICpEP-MMCL Ledger">
         <iframe
           class="login-brand__background"
-          src="https://backgrounds.supply/gradient-lab/embed#s=eyJtIjoiaGFsZnRvbmUiLCJjIjpbIiNmZjc0MDAiLCIjMGYwMTAxIiwiIzQ2MDAwMiIsIiNhMzAwMDUiLCIjNDYwMjAyIiwiI2NlY2NkMyIsIiMwMDAwMDAiLCIjMDAwMDAwIl0sIm8iOltbMC4wNjYsMC4wNzddLFswLjAwMSwtMC4xNThdLFstMC4wNjIsLTAuMDY4XSxbLTAuMDQ0LDAuMDc2XSxbLTAuMDAyLDAuMTk0XSxbMC4wMTEsLTAuMDFdLFswLDBdLFswLDBdXSwibiI6NSwiYiI6MSwiayI6MSwicyI6MSwiZyI6MC4yNSwicCI6eyJ1X2RvdERlbnNpdHkiOjgwLCJ1X2RvdFNjYWxlIjowLjQsInVfem9vbSI6MS40LCJ1X3NwZWVkIjowLjExLCJ1X3dhcnAiOjAuMTksInVfaW52ZXJ0IjowfSwidiI6MiwicGwiOnsicyI6Im9rbGFiIn0sImZ4Ijp7InRtIjoiYWNlcyIsImV4IjowLjIsImd0IjoiZmlsbCIsImdhIjp0cnVlLCJ2ZyI6MSwiZ3IiOjAuNDgsImdjIjowLjk2LCJncyI6MS43NSwidnMiOjAuMiwidmYiOjAuNjcsImR0Ijp0cnVlLCJkbCI6OCwiZGMiOjF9fQ"
+          src="https://backgrounds.supply/gradient-lab/embed#s=eyJtIjoiaGFsZnRvbmUiLCJjIjpbIiNmZjkxMDAiLCIjMDAwMDAwIiwiIzFkMDAwMCIsIiM1NjAyMDIiLCIjOTAwMDAwIiwiI2IxMDAwMCIsIiM3OTAwMDAiLCIjMDAwMDAwIl0sIm8iOltbMC4wNjksMC4wNzhdLFswLjAwMiwtMC4xNThdLFstMC4wNjQsLTAuMDY5XSxbLTAuMDQ2LDAuMDc2XSxbLTAuMDAyLDAuMTk0XSxbMC4wMTIsLTAuMDFdLFswLDBdLFswLDBdXSwibiI6NiwiYiI6MS4wMiwiayI6MS4wMiwicyI6MS4wMiwiZyI6MC4yNSwicCI6eyJ1X2RvdERlbnNpdHkiOjgwLCJ1X2RvdFNjYWxlIjowLjQsInVfem9vbSI6MS40LCJ1X3NwZWVkIjowLjE4LCJ1X3dhcnAiOjAuMjA1LCJ1X2ludmVydCI6MH0sInYiOjIsInBsIjp7InMiOiJva2xhYiIsInQiOlswLDAuMjYsMC4zOTgsMC42ODMsMC43OTMsMV19LCJmeCI6eyJncyI6MS41LCJnciI6MC43NSwiZ3QiOiJmaWxtIiwidmciOjEsInZzIjowLjE0LCJ2ZiI6MC43MiwiZHQiOnRydWUsImRsIjo4LCJkcCI6dHJ1ZSwiZGMiOjJ9fQ"
           title="Gradient by Backgrounds Supply"
           aria-hidden="true"
           tabindex="-1"

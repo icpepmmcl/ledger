@@ -1,7 +1,7 @@
 {
   "name": "ICpEP-MMCL Ledger",
   "short_name": "Ledger",
-  "description": "Sign in to the ICpEP-MMCL ledger.",
+  "description": "Official financial records portal for ICpEP-MMCL.",
   "start_url": "/ledger/",
   "scope": "/ledger/",
   "display": "standalone",
