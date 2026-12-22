@@ -10,7 +10,7 @@
     "dev": "vite",
     "build": "tsc --noEmit -p tsconfig.json && vite build",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test test/supabase-config.test.ts"
+    "test": "node --experimental-strip-types --test test/supabase-config.test.ts test/transaction-history.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.0"
