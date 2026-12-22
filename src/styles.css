@@ -1880,10 +1880,6 @@ input:disabled {
     height: 1.8rem;
   }
 
-  .top-nav__academic-year {
-    font-size: 0.95rem;
-  }
-
   .top-nav .button,
   .theme-toggle {
     min-height: 2.5rem;
@@ -2143,15 +2139,6 @@ html.is-loading .transactions {
   height: 3.75rem;
   object-fit: contain;
   opacity: 1; /* lower = more faded */
-}
-
-.top-nav__academic-year {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  font-family: var(--font-display);
-  font-size: 1.25rem;
-  white-space: nowrap;
 }
 
 .top-nav__social {
