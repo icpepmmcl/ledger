@@ -14,6 +14,8 @@ The app provides an email/password sign-in screen and a signed-in account view w
 
 No database migration is needed for the current authentication flow. The finance schema and related UI have not yet been implemented.
 
+Accounts and transactions created in the dashboard, including wallet balance changes and new categories, are temporary and disappear on refresh or sign-out. Positions with zero balances are hidden from the account cards and can be added again with a non-zero initial amount. Creating an account records an income transaction for each non-zero starting wallet balance. Choose a transaction type from the action menu, then enter its details and select wallets in separate steps. Selecting an empty calendar date opens the action menu for that date. Income and expenses use an existing category or create one by entering a new name. Transfers can move money between different Cash or GCash wallets on visible accounts, including wallets within the same account. A wallet selected for one side of a transfer is hidden from the other picker. Its monthly calendar runs from August 2026 through today; date-range filtering searches across months and temporarily hides month navigation.
+
 ## Run locally
 
 Use Node.js 22.12 or newer.
