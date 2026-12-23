@@ -1,3 +1,5 @@
+import { escapeHtml } from "./accounts.ts";
+
 export type TransactionEdit = {
   description: string;
   // Amount after this edit, not the adjustment itself.
@@ -35,7 +37,7 @@ export function renderTransactionHistory(transaction: Transaction): string {
       const previousAmount = index === 0
         ? transaction.initialAmount
         : transaction.editHistory[index - 1].amount;
-      return { ...edit, amount: edit.amount - previousAmount };
+      return { ...edit, amount: (Math.round(edit.amount * 100) - Math.round(previousAmount * 100)) / 100 };
     }),
   ];
 
@@ -53,7 +55,7 @@ export function renderTransactionHistory(transaction: Transaction): string {
             (entry, index) => `
               <div class="tx-item__history-entry">
                 <span class="tx-item__history-description">
-                  ${entry.description}
+                  ${escapeHtml(entry.description)}
                   ${entry.createdAt ? `<small>${new Date(entry.createdAt).toLocaleString()}</small>` : ""}
                 </span>
                 <span class="tx-item__history-amount ${transaction.type}">${index === 0 ? "" : entry.amount > 0 ? "+ " : entry.amount < 0 ? "- " : ""}₱${Math.abs(entry.amount).toLocaleString()}</span>

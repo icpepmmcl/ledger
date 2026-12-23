@@ -51,3 +51,15 @@ test("calculates each increase, decrease, and unchanged edit from the previous t
 test("does not display history when there are no edits", () => {
   assert.equal(renderTransactionHistory({ ...transaction, editHistory: [] }), "");
 });
+
+test("escapes edit reasons and computes decimal changes in cents", () => {
+  const history = renderTransactionHistory({
+    ...transaction,
+    initialAmount: 0.1,
+    amount: 0.3,
+    editHistory: [{ description: "<img onerror=alert(1)>", amount: 0.3 }],
+  });
+  assert.ok(history.includes("&lt;img onerror=alert(1)&gt;"));
+  assert.ok(!history.includes("<img"));
+  assert.deepEqual(historyAmounts(history), ["₱0.1", "+ ₱0.2"]);
+});

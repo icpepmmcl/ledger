@@ -65,6 +65,31 @@
   box-sizing: border-box;
 }
 
+@supports (scrollbar-width: thin) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-muted) transparent;
+  }
+}
+
+@supports not (scrollbar-width: thin) {
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: var(--color-muted);
+    background-clip: padding-box;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
 html,
 body,
 #app {
@@ -80,8 +105,17 @@ body {
 }
 
 html.login-active,
-html.login-active body {
+html.login-active body,
+html:has(.catalog-state),
+html:has(.catalog-state) body {
   overscroll-behavior: none;
+}
+
+html:has(:is(.edit-modal[open], .fab-menu.is-open)),
+body:has(:is(.edit-modal[open], .fab-menu.is-open)),
+.dashboard:has(:is(.edit-modal[open], .fab-menu.is-open)),
+.dashboard:has(:is(.edit-modal[open], .fab-menu.is-open)) .transactions {
+  overflow: hidden;
 }
 
 button,
@@ -168,9 +202,36 @@ input:disabled {
   flex-direction: column;
   align-items: center;
   gap: 0.5rem;
-  width: min(24rem, calc(100vw - 2rem));
+  width: min(34rem, calc(100vw - 2rem));
   transform: translateX(-50%);
   pointer-events: none;
+}
+
+.toast-region--dialog {
+  position: sticky;
+  top: 0.5rem;
+  left: auto;
+  display: block;
+  height: 0;
+  width: calc(100% - 2rem);
+  margin: 0 auto;
+  transform: none;
+}
+
+.toast-region--dialog:popover-open {
+  position: fixed;
+  inset: auto;
+  top: max(1rem, env(safe-area-inset-top));
+  left: 50%;
+  display: flex;
+  width: min(34rem, calc(100vw - 2rem));
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: transparent;
+  transform: translateX(-50%);
 }
 
 .toast {
@@ -243,17 +304,48 @@ input:disabled {
   align-items: center;
   justify-content: center;
   min-height: 100svh;
-  padding: 2rem;
+  padding: 1.5rem;
   background: var(--color-surface);
-  text-align: center;
 }
 
 .signin-gate h1 {
-  margin: 0 0 1rem;
+  margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(2rem, 8vw, 3rem);
+  font-size: clamp(1.75rem, 6vw, 2.25rem);
   font-weight: 400;
-  line-height: 1;
+  line-height: 1.1;
+}
+
+.signin-gate__message {
+  margin: 0.75rem 0 0;
+  color: var(--color-muted);
+  font-size: 1.1rem;
+  line-height: 1.4;
+}
+
+.signin-gate__officer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin: 1.5rem 0 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-line);
+  font-size: 1rem;
+}
+
+.signin-gate__link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-red);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  transition: color 180ms ease;
+}
+
+.signin-gate__link:hover:not(:disabled) {
+  color: var(--color-red-light);
 }
 
 /* ===== Login page ===== */
@@ -446,7 +538,7 @@ input:disabled {
 }
 
 .login-form input:focus-visible,
-.transactions__header input:focus-visible {
+.tx-date-picker input:focus-visible {
   outline: none;
   border-color: var(--color-red);
   box-shadow: 0 0 0 1px var(--color-red);
@@ -587,6 +679,111 @@ input:disabled {
   gap: 1rem;
 }
 
+.catalog-state {
+  display: grid;
+  min-height: 100svh;
+  place-items: center;
+  padding: 1.5rem;
+}
+
+.catalog-state__card,
+.signin-gate__content {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 30rem);
+  padding: clamp(1.5rem, 5vw, 2.5rem);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.1);
+  text-align: left;
+}
+
+.catalog-state h1,
+.catalog-state p {
+  margin: 0;
+}
+
+.catalog-state h1 {
+  font-size: clamp(1.75rem, 6vw, 2.25rem);
+  font-weight: 400;
+  line-height: 1.1;
+}
+
+.catalog-state h1 + p {
+  margin-top: 0.75rem;
+  color: var(--color-muted);
+  font-size: 1.1rem;
+  line-height: 1.4;
+}
+
+.catalog-state__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  width: 100%;
+  margin-top: 1.5rem;
+}
+
+.catalog-state__actions .button {
+  flex: 1 1 8rem;
+  padding: 0.7rem 1.25rem;
+}
+
+.catalog-state__logout {
+  border-color: var(--color-line-strong);
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+
+.catalog-state__logout:hover {
+  background: var(--color-line);
+}
+
+.catalog-state__developer {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-line);
+}
+
+.catalog-state__developer summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--color-muted);
+  cursor: pointer;
+  font-size: 0.95rem;
+  list-style: none;
+}
+
+.catalog-state__developer summary::-webkit-details-marker {
+  display: none;
+}
+
+.catalog-state__developer summary svg {
+  width: 1rem;
+  height: 1rem;
+  margin-left: auto;
+  transition: transform 180ms ease;
+}
+
+.catalog-state__developer[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.catalog-state__developer p {
+  margin-top: 0.75rem;
+  color: var(--color-muted);
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .catalog-state__developer summary svg {
+    transition: none;
+  }
+}
+
 .accounts__header {
   display: flex;
   align-items: center;
@@ -606,6 +803,10 @@ input:disabled {
 }
 
 /* Red card = its transactions are showing. Gray card = hidden. */
+.account-card-wrap {
+  position: relative;
+}
+
 .account-card {
   position: relative;
   isolation: isolate;
@@ -613,6 +814,7 @@ input:disabled {
   flex-direction: column;
   gap: 0.75rem;
   width: 100%;
+  height: 100%;
   padding: 1rem;
   overflow: hidden;
   border: 0;
@@ -620,7 +822,7 @@ input:disabled {
   background: var(--color-line);
   color: var(--color-ink);
   text-align: left;
-  transition: color 200ms ease, background-color 200ms ease;
+  transition: color 200ms ease, background-color 200ms ease, box-shadow 200ms ease;
 }
 
 .account-card__position,
@@ -645,6 +847,7 @@ input:disabled {
 
 .account-card[aria-pressed="true"] {
   color: var(--color-white);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.16);
 }
 
 .account-card[aria-pressed="true"]::before {
@@ -658,12 +861,96 @@ input:disabled {
   letter-spacing: 0.14em;
   text-transform: uppercase;
   opacity: 0.75;
+  padding-right: 2.5rem;
+}
+
+.account-card__menu-toggle {
+  position: absolute;
+  z-index: 2;
+  top: 0.5rem;
+  right: 0.5rem;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0.5rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-white);
+  transition: transform 200ms ease, color 200ms ease;
+}
+
+.account-card__menu-toggle:hover,
+.account-card__menu-toggle[aria-expanded="true"] {
+  transform: scale(1.05);
+}
+
+.account-card__menu-toggle svg {
+  width: 100%;
+  height: 100%;
+}
+
+.account-card[aria-pressed="false"] + .account-card__menu-toggle {
+  color: var(--color-red);
+}
+
+.account-card[aria-pressed="true"] + .account-card__menu-toggle:focus-visible {
+  outline-color: var(--color-white);
+}
+
+.account-card__menu {
+  position: absolute;
+  z-index: 3;
+  top: 3.25rem;
+  right: 0.5rem;
+  width: 11rem;
+  padding: 0.35rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: 0 12px 30px rgb(41 39 37 / 18%);
+  transform-origin: top right;
+  animation: account-menu-enter 160ms ease both;
+}
+
+@keyframes account-menu-enter {
+  from { opacity: 0; transform: scale(0.95); }
+}
+
+.account-card__menu[hidden] {
+  display: none;
+}
+
+.account-card__menu:popover-open {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  overflow-y: auto;
+}
+
+.account-card__manage {
+  width: 100%;
+  padding: 0.65rem 0.75rem;
+  border: 0;
+  border-radius: 0.65rem;
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  text-align: left;
+  transition: background-color 200ms ease, color 200ms ease;
+}
+
+.account-card__manage:hover,
+.account-card__manage:focus-visible {
+  background: var(--color-line);
+  color: var(--color-red);
 }
 
 .account-card__wallets {
   display: flex;
-  justify-content: space-between;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 1rem 2rem;
 }
 
 .account-card__wallet {
@@ -700,6 +987,11 @@ input:disabled {
   gap: 0.5rem;
 }
 
+.tx-search-controls[hidden],
+.transactions__filters[hidden] {
+  display: none;
+}
+
 .tx-search-box {
   display: flex;
   align-items: center;
@@ -712,6 +1004,10 @@ input:disabled {
 .tx-search-box:focus-within {
   border-color: var(--color-red);
   box-shadow: 0 0 0 1px var(--color-red);
+}
+
+.tx-search-box input:focus-visible {
+  outline: none;
 }
 
 .transactions__header input {
@@ -850,6 +1146,10 @@ input:disabled {
   list-style: none;
 }
 
+.transactions__list[hidden] {
+  display: none;
+}
+
 .tx-date-section {
   background: transparent;
   border: 0;
@@ -875,6 +1175,66 @@ input:disabled {
 
 .tx-date-header::-webkit-details-marker {
   display: none;
+}
+
+.tx-date-add {
+  width: 100%;
+  border: 0;
+  text-align: left;
+}
+
+.tx-date-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+}
+
+.tx-date-today {
+  color: var(--color-red);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.tx-date-plus {
+  width: 1.15rem;
+  text-align: center;
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.tx-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  margin-top: 2rem;
+  font-family: var(--font-label);
+}
+
+.tx-pagination[hidden] {
+  display: none;
+}
+
+.tx-pagination button {
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: 1.5rem;
+  cursor: pointer;
+}
+
+.tx-pagination button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.tx-pagination button:not(:disabled):hover {
+  color: var(--color-red);
+  border-color: var(--color-red);
 }
 
 .tx-date-header:hover {
@@ -935,6 +1295,7 @@ input:disabled {
   overflow: hidden;
   border-radius: var(--radius-card);
   background: transparent;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.1);
 }
 
 .tx-item__hover-zone {
@@ -949,6 +1310,11 @@ input:disabled {
 
 .tx-item-shell.is-revealing {
   background: var(--color-red);
+}
+
+.tx-item-shell.is-revealing,
+.tx-item-shell.is-laptop-hover {
+  box-shadow: inset 0 3px 10px rgb(0 0 0 / 0.25), 0 4px 16px rgb(0 0 0 / 0.1);
 }
 
 .tx-item__swipe-action {
@@ -974,7 +1340,9 @@ input:disabled {
 }
 
 .tx-item__swipe-action:focus-visible {
+  z-index: 4;
   background: var(--color-red);
+  box-shadow: inset 0 3px 10px rgb(0 0 0 / 0.25);
   opacity: 1;
   pointer-events: auto;
 }
@@ -1097,6 +1465,7 @@ input:disabled {
 .edit-modal {
   width: min(32rem, calc(100vw - 2rem));
   padding: 0;
+  overscroll-behavior: none;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-card);
   background: var(--color-surface);
@@ -1107,6 +1476,37 @@ input:disabled {
 .edit-modal::backdrop {
   background: rgb(41 39 37 / 55%);
   backdrop-filter: blur(3px);
+}
+
+.edit-modal[open] {
+  animation: modal-enter 220ms ease-out;
+}
+
+.edit-modal[open]::backdrop {
+  animation: modal-backdrop-enter 220ms ease-out;
+}
+
+@keyframes modal-enter {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes modal-backdrop-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .edit-modal[open],
+  .edit-modal[open]::backdrop {
+    animation: none;
+  }
 }
 
 .edit-modal__header {
@@ -1139,10 +1539,347 @@ input:disabled {
   line-height: 1;
 }
 
-.edit-modal__placeholder {
-  margin: 0;
-  padding: 2.25rem 1.25rem;
+.account-form {
+  display: grid;
+  gap: 0.5rem;
+  padding: 1.25rem;
+}
+
+.account-form label,
+.account-form legend {
+  font-size: 1.15rem;
+  line-height: 1.2;
+}
+
+.account-form__amounts {
+  min-width: 0;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.account-form__wallets {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.account-form__wallet {
+  display: grid;
+  grid-template-columns: minmax(5rem, 1fr) minmax(0, 2fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.account-form__wallet label span {
+  display: block;
   color: var(--color-muted);
+  font-size: 0.85rem;
+}
+
+.account-form__add-wallet,
+.account-form__remove-wallet {
+  border: 0;
+  background: transparent;
+  color: var(--color-red);
+  cursor: pointer;
+  font: inherit;
+}
+
+.account-form__add-wallet {
+  margin-top: 0.75rem;
+  padding: 0.25rem 0;
+  font-size: 1.4rem;
+}
+
+.account-form__add-wallet span {
+  font-size: 1rem;
+}
+
+.account-form__add-wallet:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.account-form__remove-wallet {
+  font-size: 1.5rem;
+}
+
+#account-wallet-picker label {
+  display: block;
+  margin-bottom: 0.5rem;
+}
+
+.account-form__field {
+  display: grid;
+  min-width: 0;
+  gap: 0.5rem;
+}
+
+.account-form__field[hidden] {
+  display: none;
+}
+
+.manage-wallet__current {
+  display: grid;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+}
+
+.manage-wallet__current .account-form__hint {
+  margin: 0;
+}
+
+.manage-wallet__pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.manage-wallet__pill {
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  font-size: 0.95rem;
+}
+
+.transaction-form__progress {
+  display: flex;
+  width: 100%;
+  gap: 0.4rem;
+  margin: 0 0 0.25rem;
+}
+
+.transaction-form__progress-pill {
+  flex: 1;
+  height: 0.4rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-line-strong);
+}
+
+.transaction-form__progress-pill::after {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-red);
+  content: "";
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 300ms ease;
+}
+
+.transaction-form__progress-pill.is-complete::after {
+  transform: scaleX(1);
+}
+
+.transaction-form__step {
+  display: grid;
+  gap: 0.85rem;
+  animation: transaction-step-in 220ms ease;
+}
+
+@keyframes transaction-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.35rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.transaction-form__step[hidden],
+.transaction-form__back[hidden] {
+  display: none;
+}
+
+.transaction-form__step h3 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 400;
+}
+
+.transaction-form__step .account-form__field {
+  gap: 0.35rem;
+}
+
+.transaction-form__step input::placeholder {
+  color: var(--color-muted);
+  opacity: 0.8;
+}
+
+.amount-input {
+  position: relative;
+  min-width: 0;
+}
+
+.amount-input > span {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 0.9rem;
+  color: var(--color-muted);
+  font-size: 1.15rem;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.account-form .amount-input input {
+  padding-left: 2.2rem;
+}
+
+.transaction-form__step .account-form__hint {
+  margin: 0;
+}
+
+.transaction-form__actions {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.transaction-form__actions .button {
+  flex: 1;
+  transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease, transform 150ms ease;
+}
+
+.transaction-form__actions .button:active {
+  transform: scale(0.98);
+}
+
+#transaction-form input,
+#transaction-form .account-position__toggle {
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+#transaction-form .account-position__option {
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.transaction-form__back {
+  border-color: var(--color-line-strong);
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .transaction-form__step {
+    animation: none;
+  }
+
+  .transaction-form__progress-pill::after,
+  .transaction-form__actions .button,
+  #transaction-form input,
+  #transaction-form .account-position__toggle,
+  #transaction-form .account-position__option {
+    transition: none;
+  }
+}
+
+.account-form input,
+.account-form select,
+.account-position__toggle {
+  width: 100%;
+  min-height: 2.9rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 1.1rem;
+}
+
+.account-position {
+  position: relative;
+}
+
+.account-position__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  text-align: left;
+}
+
+.account-position__toggle svg {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  transition: transform 200ms ease;
+}
+
+.account-position__toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.account-position__list {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  left: 0;
+  max-height: min(15rem, 40vh);
+  overflow-y: auto;
+  padding: 0.35rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: 0 12px 30px rgb(41 39 37 / 18%);
+}
+
+.account-position__list[hidden] {
+  display: none;
+}
+
+.account-position__list:popover-open {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+}
+
+.account-position__option {
+  padding: 0.55rem 0.7rem;
+  border-radius: 0.65rem;
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.account-position__option[aria-selected="true"] {
+  background: var(--color-red);
+  color: var(--color-white);
+}
+
+.account-position__option:hover:not([aria-selected="true"]) {
+  color: var(--color-red);
+}
+
+.account-position__toggle:focus-visible + .account-position__list .account-position__option.is-active:not([aria-selected="true"]),
+.account-position input:focus-visible + .account-position__list .account-position__option.is-active {
+  outline: 1px solid var(--color-red);
+  outline-offset: -1px;
+}
+
+.account-form__hint,
+.account-form__error {
+  margin: 0.5rem 0;
+  font-size: 0.9rem;
+}
+
+.account-form__hint {
+  color: var(--color-muted);
+}
+
+.account-form__error {
+  color: var(--color-red);
+}
+
+.account-form__error[hidden] {
+  display: none;
 }
 
 .tx-item__history {
@@ -1289,6 +2026,10 @@ input:disabled {
   text-align: center;
 }
 
+.accounts__grid > .empty-state {
+  grid-column: 1 / -1;
+}
+
 .empty-state[hidden],
 .empty-state__action[hidden] {
   display: none;
@@ -1299,6 +2040,7 @@ input:disabled {
   height: 2.5rem;
   margin-bottom: 0.5rem;
   color: var(--color-muted);
+  opacity: 0.45;
 }
 
 .empty-state__title {
@@ -1362,9 +2104,10 @@ input:disabled {
   border: 0;
   border-radius: 50%;
   border: 1px solid rgb(206 180 31 / 72%);
-  background: var(--color-yellow);
-  color: #292725;
+  background: var(--color-red);
+  color: var(--color-white);
   font-size: 1.75rem;
+  font-weight: 700;
   line-height: 1;
   box-shadow: 0 4px 12px rgb(0 0 0 / 0.16);
   transition: transform 200ms ease;
@@ -1621,12 +2364,17 @@ input:disabled {
 
   .tx-item-shell.is-laptop-hover .tx-item__swipe-action,
   .tx-item__swipe-action:focus-visible {
+    z-index: 4;
     opacity: 1;
     pointer-events: auto;
   }
 }
 
 @media (hover: none), (pointer: coarse) {
+  .tx-item__hover-zone {
+    display: none;
+  }
+
   .tx-item__drag-hint {
     display: flex;
   }
@@ -1784,7 +2532,7 @@ body.site-animate .dashboard > .transactions { transition-delay: 500ms; }
 
 /* ===== Stagger: one piece after another ===== */
 .signin-gate__content > h1,
-.signin-gate__content > button,
+.signin-gate__content > p,
 .login-content__inner > h2,
 .login-content__inner > .login-form {
   opacity: 0;
@@ -1793,7 +2541,7 @@ body.site-animate .dashboard > .transactions { transition-delay: 500ms; }
 }
 
 body.site-animate .signin-gate__content > h1,
-body.site-animate .signin-gate__content > button,
+body.site-animate .signin-gate__content > p,
 body.site-animate .login-content__inner > h2,
 body.site-animate .login-content__inner > .login-form {
   opacity: 1;
@@ -1801,7 +2549,8 @@ body.site-animate .login-content__inner > .login-form {
 }
 
 /* Change these numbers to make the gaps longer or shorter */
-body.site-animate .signin-gate__content > button { transition-delay: 250ms; }
+body.site-animate .signin-gate__message { transition-delay: 150ms; }
+body.site-animate .signin-gate__officer { transition-delay: 250ms; }
 
 body.site-animate .login-content { transition-delay: 250ms; }
 body.site-animate .login-content__inner > h2 { transition-delay: 500ms; }
@@ -1913,8 +2662,14 @@ body.site-animate .account-card {
   }
 
   .account-card,
-  .account-card::before {
+  .account-card::before,
+  .account-card__menu-toggle,
+  .account-card__manage {
     transition: none;
+  }
+
+  .account-card__menu {
+    animation: none;
   }
 }
 
