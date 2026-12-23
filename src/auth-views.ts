@@ -13,8 +13,9 @@ export function renderSignInGate(
   root.innerHTML = `
     <main class="signin-gate">
       <div class="signin-gate__content">
-        <h1>Public Ledger [IN DEVELOPMENT]</h1>
-        <button class="button button--primary button--wide" id="signin-btn">Sign in</button>
+        <h1>Public Ledger</h1>
+        <p class="signin-gate__message">The public ledger is still in development. Please check back soon.</p>
+        <p class="signin-gate__officer">Are you an officer? <button class="signin-gate__link" type="button" id="signin-btn" ${onSignIn ? "" : "disabled"}>Sign in</button></p>
       </div>
     </main>
   `;

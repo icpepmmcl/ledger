@@ -46,3 +46,9 @@ test("matches category, wallet, and edit history text", () => {
   assert.deepEqual(search("auditor cash"), [november]);
   assert.deepEqual(search("correction"), [september]);
 });
+
+test("includes zero-balance account history when all visible accounts are selected", () => {
+  const withHidden = wallets.map((wallet) => wallet.position === "Treasurer" ? { ...wallet, balance: 0 } : wallet);
+  assert.deepEqual(matchingSearchMonths(transactions, withHidden, ["Auditor"], new Set(["Auditor"]), new Set(), "member dues", today), [september]);
+  assert.deepEqual(matchingSearchMonths(transactions, withHidden, [], new Set(), new Set(), "member dues", today), [september]);
+});

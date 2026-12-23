@@ -1,5 +1,54 @@
 import { escapeHtml } from "./accounts";
 
+export function createPickerPopup(list: HTMLElement, anchor: HTMLElement, options?: { minWidth: number; align: "end" }): { open: () => void; close: () => void } {
+  const supportsPopover = typeof list.showPopover === "function";
+  if (supportsPopover) list.setAttribute("popover", "manual");
+  else if (options) {
+    list.style.position = "fixed";
+    list.style.right = "auto";
+  }
+  const position = (): void => {
+    const rect = anchor.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const top = viewport?.offsetTop ?? 0;
+    const left = viewport?.offsetLeft ?? 0;
+    const height = viewport?.height ?? window.innerHeight;
+    const width = viewport?.width ?? window.innerWidth;
+    const gap = 6;
+    const below = Math.max(0, top + height - rect.bottom - gap);
+    const above = Math.max(0, rect.top - top - gap);
+    const desired = Math.min(list.scrollHeight, 240);
+    const placeAbove = below < desired && above > below;
+    const available = placeAbove ? above : below;
+    const popupWidth = Math.min(Math.max(rect.width, options?.minWidth ?? 0), width);
+    const desiredLeft = options?.align === "end" ? rect.right - popupWidth : rect.left;
+    list.style.width = `${popupWidth}px`;
+    list.style.left = `${Math.max(left, Math.min(desiredLeft, left + width - popupWidth))}px`;
+    list.style.maxHeight = `${Math.min(240, available)}px`;
+    list.style.top = `${placeAbove ? rect.top - gap - Math.min(desired, available) : rect.bottom + gap}px`;
+    if (options) list.style.transformOrigin = placeAbove ? "bottom right" : "top right";
+  };
+  const open = (): void => {
+    list.hidden = false;
+    if (!supportsPopover && !options) return;
+    if (supportsPopover && !list.matches(":popover-open")) list.showPopover();
+    position();
+    window.addEventListener("scroll", position, true);
+    window.addEventListener("resize", position);
+    window.visualViewport?.addEventListener("resize", position);
+    window.visualViewport?.addEventListener("scroll", position);
+  };
+  const close = (): void => {
+    if (supportsPopover && list.matches(":popover-open")) list.hidePopover();
+    list.hidden = true;
+    window.removeEventListener("scroll", position, true);
+    window.removeEventListener("resize", position);
+    window.visualViewport?.removeEventListener("resize", position);
+    window.visualViewport?.removeEventListener("scroll", position);
+  };
+  return { open, close };
+}
+
 export function renderTransactionPicker(id: string, label: string, options: { value: string; label: string }[]): string {
   return `
     <div class="account-position" id="${id}-picker">
@@ -27,6 +76,7 @@ export function setupTransactionPicker(root: HTMLElement, id: string, placeholde
   const button = root.querySelector<HTMLButtonElement>(`#${id}`)!;
   const value = root.querySelector<HTMLElement>(`#${id}-value`)!;
   const list = root.querySelector<HTMLElement>(`#${id}-list`)!;
+  const popup = createPickerPopup(list, button);
   const options = [...list.querySelectorAll<HTMLElement>("[role=option]")];
   const visibleOptions = (): HTMLElement[] => options.filter((option) => !option.hidden);
   let selected = "";
@@ -51,14 +101,14 @@ export function setupTransactionPicker(root: HTMLElement, id: string, placeholde
     visible[active].scrollIntoView({ block: "nearest" });
   };
   const close = (): void => {
-    list.hidden = true;
+    popup.close();
     button.setAttribute("aria-expanded", "false");
     button.removeAttribute("aria-activedescendant");
   };
   const open = (): void => {
     const visible = visibleOptions();
     if (!visible.length) return;
-    list.hidden = false;
+    popup.open();
     button.setAttribute("aria-expanded", "true");
     setActive(Math.max(0, visible.findIndex((option) => option.dataset.value === selected)));
   };

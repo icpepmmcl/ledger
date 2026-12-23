@@ -14,7 +14,7 @@ export type TransactionInput = {
 
 export function transactionWallets(wallets: readonly Wallet[]): Wallet[] {
   const positions = new Set(visibleAccountPositions(wallets));
-  return wallets.filter((wallet) => positions.has(wallet.position));
+  return wallets.filter((wallet) => positions.has(wallet.position) && !wallet.inactive);
 }
 
 export function expenseTransactionWallets(wallets: readonly Wallet[], amount: number): Wallet[] {
@@ -50,6 +50,56 @@ export function createInitialBalanceTransactions(wallets: readonly Wallet[], dat
   }));
 }
 
+export function editTransaction(
+  wallets: readonly Wallet[],
+  transaction: Transaction,
+  amount: number,
+  reason: string,
+): { wallets: Wallet[]; transaction: Transaction; error?: never } | { error: string; wallets?: never; transaction?: never } {
+  const description = reason.trim();
+  if (!description) return { error: "Enter a reason for the edit." };
+  const cents = Math.round(amount * 100);
+  if (!Number.isFinite(amount) || amount < 0 || !Number.isSafeInteger(cents) ||
+      Math.abs(amount * 100 - cents) > 0.000001) {
+    return { error: "Enter a non-negative total with at most two decimal places." };
+  }
+  const previousCents = Math.round(transaction.amount * 100);
+  if (!Number.isSafeInteger(previousCents)) return { error: "The transaction amount is invalid." };
+  if (cents === previousCents) return { error: "Enter a total different from the current amount." };
+  const sourceName = transaction.type === "transfer" ? transaction.fromWallet : transaction.wallet;
+  const source = wallets.find((wallet) => wallet.name === sourceName);
+  const destination = transaction.type === "transfer"
+    ? wallets.find((wallet) => wallet.name === transaction.toWallet)
+    : undefined;
+  if (!source || (transaction.type === "transfer" && (!destination || destination.id === source.id))) {
+    return { error: "The transaction wallets could not be found." };
+  }
+  const change = cents - previousCents;
+  const sourceBalance = Math.round(source.balance * 100) + (transaction.type === "income" ? change : -change);
+  const destinationBalance = destination ? Math.round(destination.balance * 100) + change : 0;
+  if (sourceBalance < 0 || destinationBalance < 0) {
+    return { error: "This edit would leave a wallet without enough funds." };
+  }
+  if (!Number.isSafeInteger(sourceBalance) || !Number.isSafeInteger(destinationBalance)) {
+    return { error: "The resulting wallet balance is too large." };
+  }
+  const updatedWallets = wallets.map((wallet) => {
+    const balance = wallet.id === source.id ? sourceBalance
+      : wallet.id === destination?.id ? destinationBalance : undefined;
+    if (balance === undefined || balance === Math.round(wallet.balance * 100)) return wallet;
+    const { inactive: _inactive, ...activeWallet } = wallet;
+    return { ...activeWallet, balance: balance / 100 };
+  });
+  return {
+    wallets: updatedWallets,
+    transaction: {
+      ...transaction,
+      amount: cents / 100,
+      editHistory: [...transaction.editHistory, { description, amount: cents / 100, createdAt: new Date().toISOString() }],
+    },
+  };
+}
+
 export function createTransaction(
   wallets: readonly Wallet[],
   transactions: readonly Transaction[],
@@ -77,6 +127,9 @@ export function createTransaction(
     .find((existing) => existing.toLocaleLowerCase() === categoryInput.toLocaleLowerCase()) ?? categoryInput;
   const sourceBalance = Math.round(source.balance * 100) + (input.type === "income" ? cents : -cents);
   const destinationBalance = destination ? Math.round(destination.balance * 100) + cents : 0;
+  if (input.type !== "income" && sourceBalance < 0) {
+    return { error: "The selected wallet does not have enough funds." };
+  }
   if (!Number.isSafeInteger(sourceBalance) || !Number.isSafeInteger(destinationBalance)) {
     return { error: "The resulting wallet balance is too large." };
   }

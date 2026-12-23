@@ -1,38 +1,20 @@
-import { availableAccountPositions, createAccount, escapeHtml, visibleAccountPositions, ZERO_BALANCE_ERROR, type Wallet } from "./accounts";
+import { addAccountWallet, availableAccountPositions, createAccount, escapeHtml, visibleAccountPositions, ZERO_BALANCE_ERROR, type Wallet } from "./accounts";
+import type { Catalog } from "./catalog";
 import { prefersReducedMotion, tabular } from "./loading";
 import { showToast } from "./notifications";
 import { asset, GRADIENT_URL, renderSocialLinks } from "./shared-ui";
 import { firstAvailableMonth, formatDateLabel, monthDates, monthIndex, monthLabel, rangeDates } from "./transaction-calendar";
 import { formatTransactionAmount, renderTransactionHistory, type Transaction } from "./transaction-history";
-import { renderTransactionPicker, setupTransactionPicker } from "./transaction-picker";
+import { createPickerPopup, renderTransactionPicker, setupTransactionPicker } from "./transaction-picker";
 import { matchingSearchMonths } from "./transaction-search";
-import { createInitialBalanceTransactions, createTransaction, expenseTransactionWallets, transactionCategories, transactionWallets } from "./transactions";
-
-function openEditModal(card: HTMLElement): void {
-  const modal = document.querySelector<HTMLDialogElement>("#edit-modal");
-  if (!modal) {
-    throw new Error("The edit modal is missing.");
-  }
-
-  const title = modal.querySelector<HTMLElement>("#edit-modal-title");
-  const description = card.closest(".tx-item")?.getAttribute("aria-label")?.split(". Drag left")[0];
-  if (title && description) {
-    title.textContent = `Edit ${description}`;
-  }
-
-  if (typeof modal.showModal === "function") {
-    modal.showModal();
-  } else {
-    modal.setAttribute("open", "");
-  }
-}
+import { createInitialBalanceTransactions, createTransaction, editTransaction, expenseTransactionWallets, transactionCategories, transactionWallets } from "./transactions";
 
 export class Dashboard {
   private wallets: Wallet[] = [];
   private transactions: Transaction[] = [];
   private cleanupDashboard: (() => void) | null = null;
 
-  constructor(private readonly root: HTMLDivElement, private readonly onSignOut: () => Promise<void>) {}
+  constructor(private readonly root: HTMLDivElement, private readonly onSignOut: () => Promise<void>, private readonly catalog: Catalog) {}
 
   render(): void {
     this.destroy();
@@ -47,9 +29,11 @@ export class Dashboard {
   private renderDashboard(initialDate?: string): void {
     document.documentElement.classList.remove("login-active");
     const grandTotal = this.wallets.reduce((sum, w) => sum + w.balance, 0);
-    const positions = [...new Set(this.wallets.map((w) => w.position))];
     const visiblePositions = visibleAccountPositions(this.wallets);
-    const availablePositions = availableAccountPositions(this.wallets);
+    const positions = visiblePositions;
+    const availablePositions = availableAccountPositions(this.wallets, this.catalog);
+    const walletTypes = this.catalog.walletTypes;
+    const availableWallets = transactionWallets(this.wallets);
     const transactionsByDate = this.transactions.reduce((acc, transaction) => {
         (acc[transaction.date] = acc[transaction.date] || []).push(transaction);
         return acc;
@@ -109,15 +93,16 @@ export class Dashboard {
               : ""}
             ${visiblePositions
               .map(
-                (position) => `
+                (position, index) => `
+              <div class="account-card-wrap">
               <button class="account-card" type="button" data-position="${escapeHtml(position)}" aria-pressed="true">
                 <span class="account-card__position">${escapeHtml(position)}</span>
                 <span class="account-card__wallets">
-                ${this.wallets.filter((w) => w.position === position)
+                ${this.wallets.filter((w) => w.position === position && !w.inactive)
                   .map(
                     (w) => `
                     <span class="account-card__wallet">
-                      <span class="account-card__name">${w.type}</span>
+                      <span class="account-card__name">${escapeHtml(w.type)}</span>
                       <span class="account-card__balance" data-count="${w.balance}" data-delay="700">₱${w.balance.toLocaleString()}</span>
                     </span>
                   `,
@@ -125,6 +110,13 @@ export class Dashboard {
                   .join("")}
                 </span>
               </button>
+              <button class="account-card__menu-toggle" type="button" aria-label="Actions for ${escapeHtml(position)}" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu-${index}">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+              </button>
+              <div class="account-card__menu" id="account-menu-${index}" role="menu" hidden>
+                <button class="account-card__manage" type="button" role="menuitem" data-position="${escapeHtml(position)}">Manage wallets</button>
+              </div>
+              </div>
             `,
               )
               .join("")}
@@ -134,7 +126,7 @@ export class Dashboard {
         <section class="transactions">
           <div class="transactions__header">
             <h2>Transactions</h2>
-            <div class="tx-search-controls">
+            <div class="tx-search-controls" ${this.transactions.length === 0 ? "hidden" : ""}>
               <div class="tx-search-box">
                 <input type="text" id="tx-search" placeholder="Search or type a date..." />
                 <button class="tx-date-toggle" type="button" id="tx-date-toggle" aria-label="Filter by date range" aria-expanded="false">
@@ -151,7 +143,7 @@ export class Dashboard {
               </div>
             </div>
           </div>
-          <div class="transactions__filters">
+          <div class="transactions__filters" ${this.transactions.length === 0 ? "hidden" : ""}>
             <button class="filter-chip active" data-filter="all" aria-pressed="true">All</button>
             <button class="filter-chip" data-filter="income">Income</button>
             <button class="filter-chip" data-filter="expense">Expense</button>
@@ -187,9 +179,11 @@ export class Dashboard {
           >+</button>
           <div class="fab-actions" id="fab-actions">
             <button class="fab-action" type="button" data-action="account">Add Account</button>
-            <button class="fab-action" type="button" data-action="transaction" data-type="transfer">Transfer</button>
-            <button class="fab-action" type="button" data-action="transaction" data-type="income">Add Income</button>
-            <button class="fab-action" type="button" data-action="expense" data-type="expense">Add Expense</button>
+            ${availableWallets.length >= 2 ? '<button class="fab-action" type="button" data-action="transaction" data-type="transfer">Transfer</button>' : ""}
+            ${visiblePositions.length > 0 ? `
+              <button class="fab-action" type="button" data-action="transaction" data-type="income">Add Income</button>
+              <button class="fab-action" type="button" data-action="expense" data-type="expense">Add Expense</button>
+            ` : ""}
           </div>
         </div>
         <dialog class="edit-modal" id="edit-modal" aria-labelledby="edit-modal-title">
@@ -197,7 +191,22 @@ export class Dashboard {
             <h2 id="edit-modal-title">Edit transaction</h2>
             <button class="edit-modal__close" type="button" aria-label="Close edit dialog">×</button>
           </div>
-          <p class="edit-modal__placeholder">Edit content coming soon.</p>
+          <form class="account-form" id="edit-form">
+            <div class="account-form__field">
+              <label for="edit-amount">New total</label>
+              <div class="amount-input">
+                <span aria-hidden="true">₱</span>
+                <input id="edit-amount" type="number" inputmode="decimal" min="0" step="0.01" aria-label="New total in PHP" aria-describedby="edit-amount-hint" required />
+              </div>
+              <span class="account-form__hint" id="edit-amount-hint">Enter the new total, not the change.</span>
+            </div>
+            <div class="account-form__field">
+              <label for="edit-reason">Reason</label>
+              <input id="edit-reason" type="text" placeholder="e.g. Corrected receipt" required />
+            </div>
+            <p class="account-form__error" role="alert" hidden></p>
+            <button class="button button--primary" type="submit">Save edit</button>
+          </form>
         </dialog>
         <dialog class="edit-modal" id="account-modal" aria-labelledby="account-modal-title">
           <div class="edit-modal__header">
@@ -219,20 +228,59 @@ export class Dashboard {
             </div>
             <fieldset class="account-form__amounts">
               <legend>Initial amounts</legend>
-              <div class="account-form__amount-grid">
-                <div class="account-form__field">
-                  <label for="account-cash">Cash</label>
-                  <input id="account-cash" name="cash" type="number" min="0" step="0.01" value="0" required />
-                </div>
-                <div class="account-form__field">
-                  <label for="account-gcash">GCash</label>
-                  <input id="account-gcash" name="gcash" type="number" min="0" step="0.01" value="0" required />
+              <div class="account-form__wallets" id="account-wallets">
+                <div class="account-form__wallet" data-wallet-type="Cash">
+                  <label for="account-cash">Cash <span>PHP</span></label>
+                  <div class="amount-input">
+                    <span aria-hidden="true">₱</span>
+                    <input id="account-cash" type="number" inputmode="decimal" min="0" step="0.01" value="0" required />
+                  </div>
                 </div>
               </div>
+              <button class="account-form__add-wallet" id="account-add-wallet" type="button" aria-expanded="false" aria-controls="account-wallet-picker" ${walletTypes.length === 1 ? "disabled" : ""}>+ <span>Add wallet</span></button>
+              <div class="account-position" id="account-wallet-picker" hidden>
+                <label for="account-wallet-search">Search wallets</label>
+                <input id="account-wallet-search" type="text" role="combobox" aria-autocomplete="list" aria-controls="account-wallet-options" aria-expanded="false" autocomplete="off" placeholder="Search wallets" />
+                <div class="account-position__list" id="account-wallet-options" role="listbox" aria-label="Available wallets" hidden>
+                  ${walletTypes.filter((type) => type !== "Cash").map((type, index) => `<div class="account-position__option" id="account-wallet-option-${index}" role="option" aria-selected="false" data-type="${escapeHtml(type)}">${escapeHtml(type)}</div>`).join("")}
+                </div>
+                <p class="account-form__hint" id="account-wallet-empty" role="status" hidden>No matching wallets.</p>
+              </div>
             </fieldset>
-            <p class="account-form__hint">${availablePositions.length === 0 ? "All positions have non-zero balances. " : ""}</p>
+            <p class="account-form__hint">${this.catalog.positions.length === 0 ? "No active officer positions are configured." : availablePositions.length === 0 ? "All positions have non-zero balances." : ""}</p>
             <p class="account-form__error" role="alert" hidden></p>
             <button class="button button--primary" type="submit" ${availablePositions.length === 0 ? "disabled" : ""}>Create account</button>
+          </form>
+        </dialog>
+        <dialog class="edit-modal" id="manage-wallet-modal" aria-labelledby="manage-wallet-title">
+          <div class="edit-modal__header">
+            <h2 id="manage-wallet-title">Manage wallets</h2>
+            <button class="edit-modal__close" type="button" aria-label="Close manage wallets dialog" autofocus>×</button>
+          </div>
+          <form class="account-form" id="manage-wallet-form">
+            <div class="manage-wallet__current">
+              <span class="account-form__hint">Current wallets</span>
+              <div class="manage-wallet__pills" id="manage-wallet-current"></div>
+            </div>
+            <div class="account-form__field">
+              <label for="manage-wallet-search">Add wallet</label>
+              <div class="account-position" id="manage-wallet-picker">
+                <input id="manage-wallet-search" type="text" role="combobox" aria-autocomplete="list" aria-controls="manage-wallet-options" aria-expanded="false" autocomplete="off" placeholder="Search wallets" required />
+                <div class="account-position__list" id="manage-wallet-options" role="listbox" aria-label="Available wallets" hidden>
+                  ${walletTypes.map((type, index) => `<div class="account-position__option" id="manage-wallet-option-${index}" role="option" aria-selected="false" data-type="${escapeHtml(type)}">${escapeHtml(type)}</div>`).join("")}
+                </div>
+              </div>
+              <span class="account-form__hint" id="manage-wallet-hint">Choose a wallet not already on this account.</span>
+            </div>
+            <div class="account-form__field">
+              <label for="manage-wallet-balance">Initial amount</label>
+              <div class="amount-input">
+                <span aria-hidden="true">₱</span>
+                <input id="manage-wallet-balance" type="number" inputmode="decimal" min="0" step="0.01" value="0" aria-label="Initial amount in PHP" required />
+              </div>
+            </div>
+            <p class="account-form__error" role="alert" hidden></p>
+            <button class="button button--primary" type="submit" id="manage-wallet-submit">Add wallet</button>
           </form>
         </dialog>
         <dialog class="edit-modal" id="transaction-modal" aria-labelledby="transaction-modal-title">
@@ -241,20 +289,34 @@ export class Dashboard {
             <button class="edit-modal__close" type="button" aria-label="Close add transaction dialog">×</button>
           </div>
           <form class="account-form" id="transaction-form" novalidate>
-            <p class="transaction-form__progress" id="transaction-progress" aria-live="polite">Step 1 of 2</p>
+            <div class="transaction-form__progress" id="transaction-progress" role="progressbar"
+              aria-label="Transaction progress" aria-valuemin="0" aria-valuemax="2" aria-valuenow="0"
+              aria-valuetext="Step 1 of 2" aria-live="polite">
+              <span class="transaction-form__progress-pill" aria-hidden="true"></span>
+              <span class="transaction-form__progress-pill" aria-hidden="true"></span>
+            </div>
             <div class="transaction-form__step" id="transaction-details">
               <h3 id="transaction-details-heading" tabindex="-1">Transaction details</h3>
-              <label for="transaction-title">Title</label>
-              <input id="transaction-title" type="text" required />
-              <label for="transaction-amount">Amount</label>
-              <input id="transaction-amount" type="number" min="0.01" step="0.01" required />
-              <label for="transaction-date">Date</label>
-              <input id="transaction-date" type="date" min="${Math.floor(firstAvailableMonth(today) / 12)}-${String(firstAvailableMonth(today) % 12 + 1).padStart(2, "0")}-01" max="${todayKey}" required />
+              <div class="account-form__field">
+                <label for="transaction-title">Title</label>
+                <input id="transaction-title" type="text" placeholder="e.g. Membership dues" required />
+              </div>
+              <div class="account-form__field">
+                <label for="transaction-amount">Amount</label>
+                <div class="amount-input">
+                  <span aria-hidden="true">₱</span>
+                  <input id="transaction-amount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" aria-label="Amount in PHP" required />
+                </div>
+              </div>
+              <div class="account-form__field">
+                <label for="transaction-date">Date</label>
+                <input id="transaction-date" type="date" min="${Math.floor(firstAvailableMonth(today) / 12)}-${String(firstAvailableMonth(today) % 12 + 1).padStart(2, "0")}-01" max="${todayKey}" required />
+              </div>
               <div class="account-form__field" id="transaction-category-field">
                 <label for="transaction-category">Category</label>
                 <div class="account-position" id="transaction-category-picker">
                   <input id="transaction-category" type="text" role="combobox" aria-autocomplete="list"
-                    aria-controls="transaction-categories" aria-expanded="false" autocomplete="off" required />
+                    aria-controls="transaction-categories" aria-expanded="false" autocomplete="off" placeholder="Search or add a category" required />
                   <div class="account-position__list" id="transaction-categories" role="listbox" aria-label="Categories" hidden>
                     ${transactionCategories(this.transactions).map((category, index) => `<div class="account-position__option" id="transaction-category-option-${index}" role="option" aria-selected="false">${escapeHtml(category)}</div>`).join("")}
                   </div>
@@ -266,6 +328,7 @@ export class Dashboard {
               <h3 id="transaction-wallets-heading" tabindex="-1">Choose wallets</h3>
               <label id="transaction-wallet-label" for="transaction-wallet">Account wallet</label>
               ${renderTransactionPicker("transaction-wallet", "Select a wallet", transactionWallets(this.wallets).map((wallet) => ({ value: wallet.id, label: wallet.name })))}
+              <span class="account-form__hint" id="transaction-wallet-hint" hidden>Only wallets with enough funds are shown.</span>
               <div class="account-form__field" id="transaction-destination-field" hidden>
                 <label id="transaction-destination-label" for="transaction-destination">To wallet</label>
                 ${renderTransactionPicker("transaction-destination", "Select a wallet", transactionWallets(this.wallets).map((wallet) => ({ value: wallet.id, label: wallet.name })))}
@@ -379,8 +442,107 @@ export class Dashboard {
     const positionValue = this.root.querySelector<HTMLElement>("#account-position-value")!;
     const positionList = this.root.querySelector<HTMLElement>("#account-position-list")!;
     const positionOptions = [...positionList.querySelectorAll<HTMLElement>("[role=option]")];
+    const positionPopup = createPickerPopup(positionList, accountPosition);
     const accountCash = this.root.querySelector<HTMLInputElement>("#account-cash")!;
-    const accountGcash = this.root.querySelector<HTMLInputElement>("#account-gcash")!;
+    const accountWallets = this.root.querySelector<HTMLElement>("#account-wallets")!;
+    const addWallet = this.root.querySelector<HTMLButtonElement>("#account-add-wallet")!;
+    const walletPicker = this.root.querySelector<HTMLElement>("#account-wallet-picker")!;
+    const walletSearch = this.root.querySelector<HTMLInputElement>("#account-wallet-search")!;
+    const walletList = this.root.querySelector<HTMLElement>("#account-wallet-options")!;
+    const walletEmpty = this.root.querySelector<HTMLElement>("#account-wallet-empty")!;
+    const walletOptions = [...walletList.querySelectorAll<HTMLElement>("[role=option]")];
+    const walletPopup = createPickerPopup(walletList, walletSearch);
+    let activeWallet = -1;
+    const closeWalletPicker = (): void => {
+      walletPicker.hidden = true;
+      walletPopup.close();
+      addWallet.setAttribute("aria-expanded", "false");
+      walletSearch.setAttribute("aria-expanded", "false");
+      walletSearch.removeAttribute("aria-activedescendant");
+      activeWallet = -1;
+    };
+    const filterWallets = (): void => {
+      const selected = new Set([...accountWallets.querySelectorAll<HTMLElement>("[data-wallet-type]")].map((row) => row.dataset.walletType));
+      const term = walletSearch.value.trim().toLocaleLowerCase();
+      walletOptions.forEach((option) => {
+        option.hidden = selected.has(option.dataset.type) || !(option.textContent ?? "").toLocaleLowerCase().includes(term);
+        option.classList.remove("is-active");
+      });
+      activeWallet = -1;
+      walletSearch.removeAttribute("aria-activedescendant");
+      if (walletOptions.some((option) => !option.hidden)) walletPopup.open();
+      else walletPopup.close();
+      walletEmpty.hidden = !walletList.hidden;
+      walletSearch.setAttribute("aria-expanded", String(!walletList.hidden));
+    };
+    const selectWallet = (option: HTMLElement): void => {
+      const type = walletTypes.find((item) => item === option.dataset.type);
+      if (!type || type === "Cash") return;
+      const row = document.createElement("div");
+      row.className = "account-form__wallet";
+      row.dataset.walletType = type;
+      const id = `account-wallet-${walletTypes.indexOf(type)}`;
+      row.innerHTML = `<label for="${id}">${escapeHtml(type)} <span>PHP</span></label>
+        <div class="amount-input">
+          <span aria-hidden="true">₱</span>
+          <input id="${id}" type="number" inputmode="decimal" min="0" step="0.01" value="0" required />
+        </div>
+        <button class="account-form__remove-wallet" type="button" aria-label="Remove ${escapeHtml(type)} wallet">×</button>`;
+      row.querySelector("button")!.addEventListener("click", () => {
+        row.remove();
+        addWallet.disabled = walletTypes.length === 1;
+        addWallet.focus();
+      });
+      accountWallets.append(row);
+      addWallet.disabled = accountWallets.children.length === walletTypes.length;
+      closeWalletPicker();
+      row.querySelector<HTMLInputElement>("input")!.focus();
+    };
+    addWallet.addEventListener("click", () => {
+      if (!walletPicker.hidden) {
+        closeWalletPicker();
+        return;
+      }
+      walletPicker.hidden = false;
+      addWallet.setAttribute("aria-expanded", "true");
+      walletSearch.value = "";
+      filterWallets();
+      walletSearch.focus();
+    });
+    walletSearch.addEventListener("input", filterWallets);
+    walletSearch.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeWalletPicker();
+        addWallet.focus();
+      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const visible = walletOptions.filter((option) => !option.hidden);
+        if (!visible.length) return;
+        activeWallet = activeWallet < 0 ? (event.key === "ArrowDown" ? 0 : visible.length - 1)
+          : Math.max(0, Math.min(visible.length - 1, activeWallet + (event.key === "ArrowDown" ? 1 : -1)));
+        walletOptions.forEach((option) => option.classList.toggle("is-active", option === visible[activeWallet]));
+        walletSearch.setAttribute("aria-activedescendant", visible[activeWallet].id);
+        visible[activeWallet].scrollIntoView({ block: "nearest" });
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        const visible = walletOptions.filter((option) => !option.hidden);
+        if (activeWallet >= 0) selectWallet(visible[activeWallet]);
+      }
+    });
+    walletList.addEventListener("pointerdown", (event) => event.preventDefault());
+    walletList.addEventListener("click", (event) => {
+      if (!(event.target instanceof Element)) return;
+      const option = event.target.closest<HTMLElement>("[role=option]");
+      if (option && !option.hidden) selectWallet(option);
+    });
+    walletSearch.addEventListener("blur", (event) => {
+      if (event.relatedTarget !== addWallet) closeWalletPicker();
+    });
+    accountModal.addEventListener("pointerdown", (event) => {
+      if (event.target instanceof Node && !walletPicker.contains(event.target) && !addWallet.contains(event.target)) closeWalletPicker();
+    });
     const accountError = accountForm.querySelector<HTMLElement>(".account-form__error")!;
     let selectedPosition = "";
     let activePosition = 0;
@@ -395,7 +557,8 @@ export class Dashboard {
       positionOptions[activePosition].scrollIntoView({ block: "nearest" });
     };
     const setPositionListOpen = (open: boolean): void => {
-      positionList.hidden = !open;
+      if (open) positionPopup.open();
+      else positionPopup.close();
       accountPosition.setAttribute("aria-expanded", String(open));
       if (open) {
         const selectedIndex = availablePositions.indexOf(selectedPosition);
@@ -462,6 +625,8 @@ export class Dashboard {
       if (event.target === accountModal) accountModal.close();
     });
     accountModal.addEventListener("close", () => {
+      closeWalletPicker();
+      positionPopup.close();
       accountModal.querySelector(".toast-region")?.remove();
     });
     accountForm.addEventListener("input", () => {
@@ -471,7 +636,12 @@ export class Dashboard {
     });
     accountForm.addEventListener("submit", (event) => {
       event.preventDefault();
-      const result = createAccount(this.wallets, selectedPosition, accountCash.valueAsNumber, accountGcash.valueAsNumber);
+      const amounts = [...accountWallets.querySelectorAll<HTMLElement>("[data-wallet-type]")].flatMap((row) => {
+        const type = row.dataset.walletType;
+        const input = row.querySelector<HTMLInputElement>("input");
+        return type && input ? [{ type, balance: input.valueAsNumber }] : [];
+      });
+      const result = createAccount(this.wallets, selectedPosition, amounts, this.catalog);
       if (result.error !== undefined) {
         if (result.error === ZERO_BALANCE_ERROR) {
           showToast(result.error, "error", accountModal);
@@ -499,6 +669,167 @@ export class Dashboard {
       this.render();
       showToast("Account created.", "info");
     });
+    const manageModal = this.root.querySelector<HTMLDialogElement>("#manage-wallet-modal")!;
+    const manageForm = this.root.querySelector<HTMLFormElement>("#manage-wallet-form")!;
+    const manageTitle = this.root.querySelector<HTMLElement>("#manage-wallet-title")!;
+    const manageCurrent = this.root.querySelector<HTMLElement>("#manage-wallet-current")!;
+    const manageSearch = this.root.querySelector<HTMLInputElement>("#manage-wallet-search")!;
+    const manageList = this.root.querySelector<HTMLElement>("#manage-wallet-options")!;
+    const manageOptions = [...manageList.querySelectorAll<HTMLElement>("[role=option]")];
+    const manageBalance = this.root.querySelector<HTMLInputElement>("#manage-wallet-balance")!;
+    const manageSubmit = this.root.querySelector<HTMLButtonElement>("#manage-wallet-submit")!;
+    const manageHint = this.root.querySelector<HTMLElement>("#manage-wallet-hint")!;
+    const manageError = manageForm.querySelector<HTMLElement>(".account-form__error")!;
+    const managePopup = createPickerPopup(manageList, manageSearch);
+    const accountMenus = [...this.root.querySelectorAll<HTMLElement>(".account-card-wrap")].map((wrapper) => {
+      const toggle = wrapper.querySelector<HTMLButtonElement>(".account-card__menu-toggle")!;
+      const menu = wrapper.querySelector<HTMLElement>(".account-card__menu")!;
+      const popup = createPickerPopup(menu, toggle, { minWidth: 176, align: "end" });
+      return { wrapper, toggle, menu, popup };
+    });
+    const closeAccountMenus = (): void => {
+      accountMenus.forEach(({ toggle, popup }) => {
+        popup.close();
+        toggle.setAttribute("aria-expanded", "false");
+      });
+    };
+    accountMenus.forEach(({ wrapper, toggle, menu, popup }) => {
+      toggle.addEventListener("click", () => {
+        const opening = menu.hidden;
+        closeAccountMenus();
+        if (opening) {
+          popup.open();
+          toggle.setAttribute("aria-expanded", "true");
+          menu.querySelector<HTMLButtonElement>("[role=menuitem]")!.focus();
+        }
+      });
+      wrapper.addEventListener("focusout", (event) => {
+        if (!(event.relatedTarget instanceof Node) || !wrapper.contains(event.relatedTarget)) closeAccountMenus();
+      });
+      wrapper.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !menu.hidden) {
+          event.preventDefault();
+          event.stopPropagation();
+          closeAccountMenus();
+          toggle.focus();
+        }
+      });
+    });
+    const closeAccountMenuOnOutsideClick = (event: PointerEvent): void => {
+      const target = event.target;
+      if (target instanceof Node && !accountMenus.some(({ wrapper }) => wrapper.contains(target))) closeAccountMenus();
+    };
+    document.addEventListener("pointerdown", closeAccountMenuOnOutsideClick);
+    let managedPosition = "";
+    let activeManageOption = -1;
+    const closeManageOptions = (): void => {
+      managePopup.close();
+      manageSearch.setAttribute("aria-expanded", "false");
+      manageSearch.removeAttribute("aria-activedescendant");
+      activeManageOption = -1;
+    };
+    const filterManageOptions = (): void => {
+      const activeTypes = new Set(this.wallets.filter((wallet) => wallet.position === managedPosition && !wallet.inactive).map((wallet) => wallet.type));
+      const term = manageSearch.value.trim().toLocaleLowerCase();
+      manageOptions.forEach((option) => {
+        const type = walletTypes.find((entry) => entry === option.dataset.type);
+        option.hidden = !type || activeTypes.has(type) || !type.toLocaleLowerCase().includes(term);
+        option.classList.remove("is-active");
+      });
+      activeManageOption = -1;
+      manageSearch.removeAttribute("aria-activedescendant");
+      if (manageOptions.some((option) => !option.hidden)) managePopup.open();
+      else managePopup.close();
+      manageSearch.setAttribute("aria-expanded", String(!manageList.hidden));
+    };
+    const chooseManageOption = (option: HTMLElement): void => {
+      manageSearch.value = option.dataset.type ?? "";
+      manageSearch.setCustomValidity("");
+      closeManageOptions();
+      manageBalance.focus();
+    };
+    this.root.querySelectorAll<HTMLButtonElement>(".account-card__manage").forEach((button) => {
+      button.addEventListener("click", () => {
+        managedPosition = button.dataset.position ?? "";
+        closeAccountMenus();
+        button.closest<HTMLElement>(".account-card-wrap")!.querySelector<HTMLButtonElement>(".account-card__menu-toggle")!.focus();
+        const active = this.wallets.filter((wallet) => wallet.position === managedPosition && !wallet.inactive);
+        manageForm.reset();
+        manageSearch.setCustomValidity("");
+        manageError.hidden = true;
+        const full = walletTypes.every((type) => active.some((wallet) => wallet.type === type));
+        manageTitle.textContent = `Manage ${managedPosition} wallets`;
+        manageCurrent.replaceChildren(...active.map((wallet) => {
+          const pill = document.createElement("span");
+          pill.className = "manage-wallet__pill";
+          pill.textContent = wallet.type;
+          return pill;
+        }));
+        manageHint.textContent = full ? "All available wallets have been added." : "Choose a wallet not already on this account.";
+        manageSearch.disabled = full;
+        manageBalance.disabled = full;
+        manageSubmit.disabled = full;
+        manageModal.showModal();
+      });
+    });
+    manageSearch.addEventListener("focus", filterManageOptions);
+    manageSearch.addEventListener("input", () => {
+      manageSearch.setCustomValidity("");
+      manageError.hidden = true;
+      filterManageOptions();
+    });
+    manageSearch.addEventListener("blur", closeManageOptions);
+    manageSearch.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !manageList.hidden) {
+        event.preventDefault();
+        event.stopPropagation();
+        closeManageOptions();
+      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        if (manageList.hidden) filterManageOptions();
+        const visible = manageOptions.filter((option) => !option.hidden);
+        if (!visible.length) return;
+        activeManageOption = activeManageOption < 0 ? (event.key === "ArrowDown" ? 0 : visible.length - 1)
+          : Math.max(0, Math.min(visible.length - 1, activeManageOption + (event.key === "ArrowDown" ? 1 : -1)));
+        manageOptions.forEach((option) => option.classList.toggle("is-active", option === visible[activeManageOption]));
+        manageSearch.setAttribute("aria-activedescendant", visible[activeManageOption].id);
+        visible[activeManageOption].scrollIntoView({ block: "nearest" });
+      } else if (event.key === "Enter" && !manageList.hidden && activeManageOption >= 0) {
+        event.preventDefault();
+        chooseManageOption(manageOptions.filter((option) => !option.hidden)[activeManageOption]);
+      }
+    });
+    manageList.addEventListener("pointerdown", (event) => event.preventDefault());
+    manageList.addEventListener("click", (event) => {
+      if (!(event.target instanceof Element)) return;
+      const option = event.target.closest<HTMLElement>("[role=option]");
+      if (option && !option.hidden) chooseManageOption(option);
+    });
+    manageModal.querySelector<HTMLButtonElement>(".edit-modal__close")!.addEventListener("click", () => manageModal.close());
+    manageModal.addEventListener("click", (event) => {
+      if (event.target === manageModal) manageModal.close();
+    });
+    manageModal.addEventListener("close", closeManageOptions);
+    manageForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const type = walletTypes.find((entry) => entry.toLocaleLowerCase() === manageSearch.value.trim().toLocaleLowerCase());
+      if (!type) {
+        manageSearch.setCustomValidity("Select a valid wallet.");
+        manageSearch.reportValidity();
+        return;
+      }
+      const result = addAccountWallet(this.wallets, managedPosition, type, manageBalance.valueAsNumber, this.catalog);
+      if (result.error !== undefined) {
+        manageError.textContent = result.error;
+        manageError.hidden = false;
+        return;
+      }
+      this.wallets = result.wallets;
+      this.transactions.push(...createInitialBalanceTransactions([result.wallet], todayKey));
+      manageModal.close();
+      this.render();
+      showToast("Wallet added.", "info");
+    });
     const transactionModal = this.root.querySelector<HTMLDialogElement>("#transaction-modal")!;
     const transactionForm = this.root.querySelector<HTMLFormElement>("#transaction-form")!;
     const transactionDate = this.root.querySelector<HTMLInputElement>("#transaction-date")!;
@@ -507,6 +838,7 @@ export class Dashboard {
     const transactionCategory = this.root.querySelector<HTMLInputElement>("#transaction-category")!;
     const transactionCategoryField = this.root.querySelector<HTMLElement>("#transaction-category-field")!;
     const transactionWalletLabel = this.root.querySelector<HTMLElement>("#transaction-wallet-label")!;
+    const transactionWalletHint = this.root.querySelector<HTMLElement>("#transaction-wallet-hint")!;
     const transactionDestinationField = this.root.querySelector<HTMLElement>("#transaction-destination-field")!;
     const transactionDetails = this.root.querySelector<HTMLElement>("#transaction-details")!;
     const transactionWalletsStep = this.root.querySelector<HTMLElement>("#transaction-wallets")!;
@@ -517,10 +849,11 @@ export class Dashboard {
     let transactionStep = 1;
     const categoryPicker = this.root.querySelector<HTMLElement>("#transaction-category-picker")!;
     const categoryList = this.root.querySelector<HTMLElement>("#transaction-categories")!;
+    const categoryPopup = createPickerPopup(categoryList, transactionCategory);
     const categoryOptions = [...categoryList.querySelectorAll<HTMLElement>("[role=option]")];
     let activeCategory = -1;
     const closeCategories = (): void => {
-      categoryList.hidden = true;
+      categoryPopup.close();
       transactionCategory.setAttribute("aria-expanded", "false");
       transactionCategory.removeAttribute("aria-activedescendant");
       activeCategory = -1;
@@ -535,7 +868,8 @@ export class Dashboard {
       });
       activeCategory = -1;
       transactionCategory.removeAttribute("aria-activedescendant");
-      categoryList.hidden = !categoryOptions.some((option) => !option.hidden);
+      if (categoryOptions.some((option) => !option.hidden)) categoryPopup.open();
+      else categoryPopup.close();
       transactionCategory.setAttribute("aria-expanded", String(!categoryList.hidden));
     };
     const selectCategory = (option: HTMLElement): void => {
@@ -583,10 +917,12 @@ export class Dashboard {
       transactionCategory.required = !transfer;
       transactionCategory.disabled = transfer;
       transactionDestinationField.hidden = !transfer;
+      transactionTitle.placeholder = transfer ? "e.g. Wallet transfer" : transactionType === "income" ? "e.g. Membership dues" : "e.g. Office supplies";
       closeCategories();
       transactionDestination.close();
       syncTransferWallets();
       transactionWalletLabel.textContent = transfer ? "From wallet" : transactionType === "income" ? "To wallet" : "From wallet";
+      transactionWalletHint.hidden = transactionType === "income";
       this.root.querySelector<HTMLElement>("#transaction-modal-title")!.textContent =
         transfer ? "Transfer" : transactionType === "income" ? "Add income" : "Add expense";
       this.root.querySelector<HTMLElement>("#transaction-wallets-heading")!.textContent = transfer ? "Choose wallets" : "Choose wallet";
@@ -596,7 +932,7 @@ export class Dashboard {
       if (transfer && transactionWallet.value() && transactionWallet.value() === transactionDestination.value()) {
         transactionDestination.setValue("");
       }
-      const availableWalletIds = new Set((transactionType === "expense"
+      const availableWalletIds = new Set((transactionType !== "income"
         ? expenseTransactionWallets(this.wallets, transactionAmount.valueAsNumber)
         : transactionWallets(this.wallets)).map((wallet) => wallet.id));
       transactionWallet.filter((walletId) => availableWalletIds.has(walletId));
@@ -612,7 +948,11 @@ export class Dashboard {
       transactionWalletsStep.hidden = step !== 2;
       transactionBack.hidden = step === 1;
       transactionSubmit.textContent = step === 1 ? "Next" : "Create transaction";
-      transactionProgress.textContent = `Step ${step} of 2`;
+      transactionProgress.setAttribute("aria-valuenow", String(step - 1));
+      transactionProgress.setAttribute("aria-valuetext", `Step ${step} of 2`);
+      transactionProgress.querySelectorAll<HTMLElement>(".transaction-form__progress-pill").forEach((pill, index) => {
+        pill.classList.toggle("is-complete", index < step - 1);
+      });
       closeCategories();
       transactionWallet.close();
       transactionDestination.close();
@@ -652,7 +992,12 @@ export class Dashboard {
     transactionModal.addEventListener("click", (event) => {
       if (event.target === transactionModal) transactionModal.close();
     });
-    transactionModal.addEventListener("close", () => transactionModal.querySelector(".toast-region")?.remove());
+    transactionModal.addEventListener("close", () => {
+      closeCategories();
+      transactionWallet.close();
+      transactionDestination.close();
+      transactionModal.querySelector(".toast-region")?.remove();
+    });
     transactionForm.addEventListener("input", () => {
       transactionTitle.setCustomValidity("");
       transactionCategory.setCustomValidity("");
@@ -710,6 +1055,9 @@ export class Dashboard {
         if (action.dataset.action === "account") {
           accountInitialDate = date;
           accountForm.reset();
+          accountWallets.querySelectorAll<HTMLElement>("[data-wallet-type]:not([data-wallet-type='Cash'])").forEach((row) => row.remove());
+          addWallet.disabled = false;
+          closeWalletPicker();
           selectedPosition = "";
           positionValue.textContent = availablePositions.length === 0 ? "No positions available" : "Select a position";
           positionOptions.forEach((option) => option.setAttribute("aria-selected", "false"));
@@ -725,7 +1073,14 @@ export class Dashboard {
     });
 
     const logoutBtn = this.root.querySelector<HTMLButtonElement>("#logout-btn");
-    logoutBtn?.addEventListener("click", () => void this.onSignOut());
+    logoutBtn?.addEventListener("click", async () => {
+      logoutBtn.disabled = true;
+      try {
+        await this.onSignOut();
+      } finally {
+        logoutBtn.disabled = false;
+      }
+    });
 
     const search = this.root.querySelector<HTMLInputElement>("#tx-search");
     const dateToggle = this.root.querySelector<HTMLButtonElement>("#tx-date-toggle");
@@ -735,6 +1090,8 @@ export class Dashboard {
     const dateClear = this.root.querySelector<HTMLButtonElement>("#tx-date-clear");
     const collapseToggle = this.root.querySelector<HTMLButtonElement>("#tx-collapse-toggle");
     const chips = this.root.querySelectorAll<HTMLElement>(".transactions__filters .filter-chip");
+    const searchControls = this.root.querySelector<HTMLElement>(".tx-search-controls")!;
+    const transactionFilters = this.root.querySelector<HTMLElement>(".transactions__filters")!;
     const cards = this.root.querySelectorAll<HTMLButtonElement>(".account-card");
     const selectAll = this.root.querySelector<HTMLButtonElement>("#select-all");
     const accountsHint = this.root.querySelector<HTMLElement>("#accounts-hint");
@@ -808,10 +1165,17 @@ export class Dashboard {
       });
 
       const noSearchResults = Boolean(rawTerm) && totalVisible === 0;
-      list.hidden = selected.size === 0 || ((rangeActive || Boolean(rawTerm)) && totalVisible === 0);
-      pagination.hidden = selected.size === 0 || rangeActive ||
-        (Boolean(rawTerm) && searchMonths.length <= 1) || noSearchResults;
+      const noneSelected = positions.length > 0 && selected.size === 0;
       const hasNoTransactions = this.transactions.length === 0;
+      searchControls.hidden = hasNoTransactions || noneSelected;
+      transactionFilters.hidden = hasNoTransactions || noneSelected;
+      if (noneSelected && datePicker) {
+        datePicker.hidden = true;
+        dateToggle?.setAttribute("aria-expanded", "false");
+      }
+      list.hidden = hasNoTransactions || noneSelected || ((rangeActive || Boolean(rawTerm)) && totalVisible === 0);
+      pagination.hidden = hasNoTransactions || noneSelected || rangeActive ||
+        (Boolean(rawTerm) && searchMonths.length <= 1) || noSearchResults;
       empty.hidden = totalVisible > 0 || (!filtering && !hasNoTransactions);
       if (empty.hidden) {
         return;
@@ -820,11 +1184,13 @@ export class Dashboard {
       const items = list.querySelectorAll<HTMLElement>(".tx-item");
       const hasAny = items.length > 0;
       clearBtn.hidden = hasNoTransactions;
-      clearBtn.textContent = selected.size === 0 ? "Select all accounts" : "Reset filters";
+      clearBtn.textContent = noneSelected ? "Select all accounts" : "Reset filters";
       if (hasNoTransactions) {
         emptyTitle.textContent = "No transactions yet";
-        emptyHint.textContent = "Add a transaction with the + button to get started.";
-      } else if (selected.size === 0) {
+        emptyHint.textContent = visiblePositions.length === 0
+          ? "Create an account first to start adding transactions."
+          : "Add a transaction with the + button to get started.";
+      } else if (noneSelected) {
         emptyTitle.textContent = "No accounts selected";
         emptyHint.textContent = "Pick an account above to see its transactions.";
       } else if (rawTerm) {
@@ -872,7 +1238,7 @@ export class Dashboard {
     };
 
     const toggleAccount = (position: string): void => {
-      if (selected.size === positions.length) {
+      if (selected.size === positions.length && positions.length > 1) {
         selected = new Set([position]); // from "all", a tap shows just that account
       } else if (selected.has(position)) {
         selected.delete(position); // removing the last one leaves nothing selected
@@ -960,6 +1326,8 @@ const toggleType = (filter: string): void => {
     const closeDatePickerOnOutsideClick = (event: PointerEvent): void => {
       if (!datePicker?.isConnected) {
         document.removeEventListener("pointerdown", closeDatePickerOnOutsideClick);
+        document.removeEventListener("pointerdown", closeAccountMenuOnOutsideClick);
+        closeAccountMenus();
       } else if (event.target instanceof Node && !datePicker.contains(event.target) && !dateToggle?.contains(event.target)) {
         datePicker.hidden = true;
         dateToggle?.setAttribute("aria-expanded", "false");
@@ -978,7 +1346,7 @@ const toggleType = (filter: string): void => {
       chip.addEventListener("click", () => toggleType(chip.dataset.filter ?? "all"));
     });
     clearBtn.addEventListener("click", () => {
-      if (selected.size === 0) {
+      if (positions.length > 0 && selected.size === 0) {
         selected = new Set(positions);
         syncAccounts();
         return;
@@ -998,13 +1366,54 @@ const toggleType = (filter: string): void => {
     });
 
     cards.forEach((card, i) => card.style.setProperty("--i", String(i)));
-    const editModal = this.root.querySelector<HTMLDialogElement>("#edit-modal");
-    const editModalClose = editModal?.querySelector<HTMLButtonElement>(".edit-modal__close");
-    editModalClose?.addEventListener("click", () => editModal?.close());
-    editModal?.addEventListener("click", (event) => {
+    const editModal = this.root.querySelector<HTMLDialogElement>("#edit-modal")!;
+    const editForm = this.root.querySelector<HTMLFormElement>("#edit-form")!;
+    const editAmount = this.root.querySelector<HTMLInputElement>("#edit-amount")!;
+    const editReason = this.root.querySelector<HTMLInputElement>("#edit-reason")!;
+    const editError = editForm.querySelector<HTMLElement>(".account-form__error")!;
+    let editingTransactionId = "";
+    const openEditModal = (card: HTMLElement): void => {
+      const transaction = this.transactions.find((item) => item.id === card.dataset.transactionId);
+      if (!transaction) {
+        showToast("The transaction could not be found.", "error");
+        return;
+      }
+      editingTransactionId = transaction.id;
+      editForm.reset();
+      editAmount.value = String(transaction.amount);
+      editError.hidden = true;
+      this.root.querySelector<HTMLElement>("#edit-modal-title")!.textContent = `Edit ${transaction.description}`;
+      editModal.showModal();
+      editAmount.focus();
+    };
+    editModal.querySelector<HTMLButtonElement>(".edit-modal__close")!.addEventListener("click", () => editModal.close());
+    editModal.addEventListener("click", (event) => {
       if (event.target === editModal) {
         editModal.close();
       }
+    });
+    editForm.addEventListener("input", () => { editError.hidden = true; });
+    editForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const transaction = this.transactions.find((item) => item.id === editingTransactionId);
+      if (!transaction) {
+        editError.textContent = "The transaction could not be found.";
+        editError.hidden = false;
+        return;
+      }
+      const result = editTransaction(this.wallets, transaction, editAmount.valueAsNumber, editReason.value);
+      if (result.error !== undefined) {
+        editError.textContent = result.error;
+        editError.hidden = false;
+        return;
+      }
+      this.wallets = result.wallets;
+      this.transactions = this.transactions.map((item) => item.id === transaction.id ? result.transaction : item);
+      editModal.close();
+      this.cleanupDashboard?.();
+      this.cleanupDashboard = null;
+      this.renderDashboard(transaction.date);
+      showToast("Transaction updated.", "info");
     });
 
     const updateTransactionCardDensity = (): void => {
@@ -1018,6 +1427,12 @@ const toggleType = (filter: string): void => {
     this.cleanupDashboard = () => {
       cardObserver?.disconnect();
       document.removeEventListener("pointerdown", closeDatePickerOnOutsideClick);
+      walletPopup.close();
+      positionPopup.close();
+      managePopup.close();
+      categoryPopup.close();
+      transactionWallet.close();
+      transactionDestination.close();
     };
     const initializeMonth = (): void => {
       cardObserver?.disconnect();
@@ -1029,7 +1444,7 @@ const toggleType = (filter: string): void => {
       if (rawTerm && !rangeActive && searchMonths.length > 0 && !searchMonths.includes(selectedMonth)) {
         selectedMonth = searchMonths[searchMonths.length - 1];
       }
-      pagination.hidden = rangeActive || selected.size === 0 ||
+      pagination.hidden = this.transactions.length === 0 || rangeActive || (positions.length > 0 && selected.size === 0) ||
         (Boolean(rawTerm) && searchMonths.length <= 1);
       const earliestTransaction = Object.keys(transactionsByDate).sort()[0];
       renderMonth(rangeActive
@@ -1071,7 +1486,7 @@ const toggleType = (filter: string): void => {
         hoverZone?.addEventListener("mouseenter", () => {
           shell.classList.add("is-laptop-hover");
         });
-        hoverZone?.addEventListener("mouseleave", () => {
+        shell.addEventListener("mouseleave", () => {
           shell.classList.remove("is-laptop-hover");
         });
 
@@ -1148,8 +1563,11 @@ const toggleType = (filter: string): void => {
         if (date) {
           actionDate = date;
           setMenuOpen(true);
-          showToast(`Choose a transaction type for ${formatDateLabel(date)}.`, "info");
-          this.root.querySelector<HTMLButtonElement>('.fab-action[data-type="transfer"]')?.focus();
+          showToast(visiblePositions.length > 0
+            ? `Choose a transaction type for ${formatDateLabel(date)}.`
+            : "Create an account first to add transactions.", "info");
+          (this.root.querySelector<HTMLButtonElement>('.fab-action[data-type]') ??
+            this.root.querySelector<HTMLButtonElement>('.fab-action[data-action="account"]'))?.focus();
         }
       }
     });
