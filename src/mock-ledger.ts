@@ -94,7 +94,8 @@ export class MockLedger implements Ledger {
       amount: 100, initialAmount: 100, category: "Sample", wallet: wallet.name, walletId: wallet.id, editHistory: [],
     });
     this.snapshot = {
-      canWrite: true, voidEnabled: true, receiptsEnabled: true, collectionsEnabled: true, collectionGoalsOptional: true, collectionLifecycleEnabled: true, collections: [], officerPosition: "Mock officer", wallets: [wallet],
+      canWrite: true, voidEnabled: true, receiptsEnabled: true, transactionReceiptCreationEnabled: true,
+      categoryEditsEnabled: true, collectionsEnabled: true, collectionGoalsOptional: true, collectionLifecycleEnabled: true, collections: [], officerPosition: "Mock officer", wallets: [wallet],
       transactions: [...openingTransactions([{ ...wallet, balance: 900 }], openingDate), sampleIncome],
     };
   }
@@ -247,11 +248,13 @@ export class MockLedger implements Ledger {
       const type = payload.type;
       if (type !== "income" && type !== "expense" && type !== "transfer") return fail("Select a valid transaction type.");
       const input: TransactionInput = {
-        id: crypto.randomUUID(), date: validDate(payload.date), type, description: text(payload.description),
+        id: payload.transactionId === undefined ? crypto.randomUUID() : text(payload.transactionId),
+        date: validDate(payload.date), type, description: text(payload.description),
         amount: number(payload.amount), category: type === "transfer" ? "" :
           typeof payload.category === "string" ? payload.category : fail("The mock request contains an invalid category."),
         walletId: text(payload.walletId), toWalletId: type === "transfer" ? text(payload.toWalletId) : "",
       };
+      if (next.transactions.some((transaction) => transaction.id === input.id)) return fail("The transaction ID is already in use.");
       const result = createTransaction(next.wallets, next.transactions, input);
       if (result.error !== undefined) return fail(result.error);
       const collectionId = action === "create_collected_income" ? text(payload.collectionId) : "";
@@ -275,6 +278,7 @@ export class MockLedger implements Ledger {
       if (index < 0) return fail("The mock transaction could not be found.");
       if (typeof payload.category === "string" || payload.category === null) {
         const transaction = next.transactions[index];
+        if ((transaction.category ?? null) !== payload.expectedCategory) return fail("The transaction changed. Refresh it before editing.");
         const category = typeof payload.category === "string" ? payload.category : "";
         const reason = text(payload.reason).trim();
         if (!reason) return fail("Enter a reason for the edit.");

@@ -8,6 +8,8 @@ export type LedgerSnapshot = {
   canWrite: boolean;
   voidEnabled: boolean;
   receiptsEnabled?: boolean;
+  transactionReceiptCreationEnabled?: boolean;
+  categoryEditsEnabled?: boolean;
   collectionsEnabled?: boolean;
   collectionGoalsOptional?: boolean;
   collectionLifecycleEnabled?: boolean;
@@ -126,7 +128,7 @@ function parseEdit(value: unknown): TransactionEdit {
     createdByPosition: text(entry.createdByPosition),
     ...(entry.kind === "receipt" ? { kind: "receipt" as const, receiptVersionId: text(entry.receiptVersionId) } : {}),
     ...(entry.kind === "category"
-      ? { kind: "category" as const, category: entry.category === null ? null : text(entry.category) }
+      ? { kind: "category" as const, category: entry.category == null ? null : text(entry.category) }
       : {}),
   };
 }
@@ -141,6 +143,12 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
   }
   if (data.receiptsEnabled !== undefined && typeof data.receiptsEnabled !== "boolean") {
     throw new Error("The ledger response contains invalid receipt capability.");
+  }
+  if (data.transactionReceiptCreationEnabled !== undefined && typeof data.transactionReceiptCreationEnabled !== "boolean") {
+    throw new Error("The ledger response contains invalid transaction receipt capability.");
+  }
+  if (data.categoryEditsEnabled !== undefined && typeof data.categoryEditsEnabled !== "boolean") {
+    throw new Error("The ledger response contains invalid category edit capability.");
   }
   if (data.collectionsEnabled !== undefined && typeof data.collectionsEnabled !== "boolean") {
     throw new Error("The ledger response contains invalid collection capability.");
@@ -254,7 +262,9 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
   }
   return {
     canWrite: data.canWrite, voidEnabled: data.voidEnabled === true,
-    receiptsEnabled: data.receiptsEnabled === true, collectionsEnabled: data.collectionsEnabled === true,
+    receiptsEnabled: data.receiptsEnabled === true,
+    transactionReceiptCreationEnabled: data.transactionReceiptCreationEnabled === true,
+    categoryEditsEnabled: data.categoryEditsEnabled === true, collectionsEnabled: data.collectionsEnabled === true,
     collectionGoalsOptional: data.collectionGoalsOptional === true, collectionLifecycleEnabled: data.collectionLifecycleEnabled === true, collections,
     ...(typeof data.officerPosition === "string" ? { officerPosition: data.officerPosition } : {}), wallets, transactions,
   };

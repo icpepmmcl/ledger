@@ -96,6 +96,20 @@ test("parses receipt capability and audit entries without changing older snapsho
   assert.equal(snapshot.transactions[0].hasReceipt, true);
   assert.equal(snapshot.transactions[0].editHistory[0].kind, "receipt");
   assert.equal(snapshot.transactions[0].editHistory[0].receiptVersionId, "42");
+  assert.equal(snapshot.transactionReceiptCreationEnabled, false);
+  assert.equal(snapshot.categoryEditsEnabled, false);
+  const updated = parseLedgerSnapshot({ ...response, transactionReceiptCreationEnabled: true, categoryEditsEnabled: true });
+  assert.equal(updated.transactionReceiptCreationEnabled, true);
+  assert.equal(updated.categoryEditsEnabled, true);
+  assert.throws(() => parseLedgerSnapshot({ ...response, transactionReceiptCreationEnabled: "yes" }), /transaction receipt capability/);
+  assert.throws(() => parseLedgerSnapshot({ ...response, categoryEditsEnabled: "yes" }), /category edit capability/);
+  const removedCategory = parseLedgerSnapshot({
+    ...response, transactions: [{ ...response.transactions[0], editHistory: [{
+      description: "Removed category", amount: 10, kind: "category", createdAt: "2026-12-24T00:00:00Z",
+      createdBy: "editor", createdByPosition: "Auditor",
+    }] }],
+  });
+  assert.equal(removedCategory.transactions[0].editHistory[0].category, null);
   assert.throws(() => parseLedgerSnapshot({ ...response, receiptsEnabled: "yes" }), /receipt capability/);
   assert.throws(() => parseLedgerSnapshot({
     ...response, transactions: [{ ...response.transactions[0], hasReceipt: "yes" }],

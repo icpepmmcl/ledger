@@ -219,6 +219,7 @@ input:disabled {
 }
 
 #receipt-form > .button[hidden],
+#transaction-submit[hidden],
 .receipt-upload-progress[hidden],
 .edit-kind[hidden] {
   display: none;
@@ -2713,6 +2714,10 @@ input:disabled {
 .transaction-form__actions .button {
   flex: 1;
   transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease, transform 150ms ease;
+}
+
+.transaction-form__actions .receipt-upload-progress {
+  flex: 1;
 }
 
 .transaction-form__actions .button:active {

@@ -4,6 +4,8 @@ import { isMockEnvironment, MockLedger } from "../src/mock-ledger.ts";
 import { ledgerToday, monthDates, monthIndex } from "../src/transaction-calendar.ts";
 import { MAX_RECEIPT_BYTES, receiptType } from "../src/receipt-validation.ts";
 import { collectionProjection, collectionTotal, renderCollection } from "../src/collections.ts";
+import { LedgerRequestError, type LedgerAction, type ReceiptInput } from "../src/ledger-api.ts";
+import { TransactionReceiptCreation } from "../src/transaction-receipt.ts";
 
 const today = ledgerToday();
 const date = monthDates(monthIndex(today), today)[0];
@@ -225,12 +227,91 @@ test("mock ledger creates an uncategorized transaction and records category edit
   const transaction = snapshot.transactions.at(-1)!;
   assert.equal(transaction.category, undefined);
   snapshot = await ledger.apply("category", "edit_transaction", {
-    transactionId: transaction.id, category: "Dues", reason: "Classification",
+    transactionId: transaction.id, category: "Dues", expectedCategory: null, reason: "Classification",
   });
   const updated = snapshot.transactions.at(-1)!;
   assert.equal(updated.category, "Dues");
   assert.equal(updated.editHistory.at(-1)?.kind, "category");
   assert.equal(updated.editHistory.at(-1)?.category, "Dues");
+  await assert.rejects(ledger.apply("stale-category", "edit_transaction", {
+    transactionId: transaction.id, category: null, expectedCategory: null, reason: "Wrong",
+  }), /changed/);
+  snapshot = await ledger.apply("clear-category", "edit_transaction", {
+    transactionId: transaction.id, category: null, expectedCategory: "Dues", reason: "Remove classification",
+  });
+  assert.equal(snapshot.transactions.at(-1)?.category, undefined);
+  assert.equal(snapshot.transactions.at(-1)?.editHistory.at(-1)?.category, null);
+});
+
+test("retries transaction creation and receipt upload without creating duplicates", async () => {
+  class RetryLedger extends MockLedger {
+    creationIds: string[] = [];
+    receiptIds: string[] = [];
+    async apply(requestId: string, action: LedgerAction, payload: Record<string, unknown>) {
+      this.creationIds.push(requestId);
+      const snapshot = await super.apply(requestId, action, payload);
+      if (this.creationIds.length === 1) throw new LedgerRequestError("Connection lost.", true);
+      return snapshot;
+    }
+    async setReceipt(requestId: string, transactionId: string, input: ReceiptInput) {
+      this.receiptIds.push(requestId);
+      if (this.receiptIds.length === 1) throw new LedgerRequestError("Connection lost.", true);
+      return super.setReceipt(requestId, transactionId, input);
+    }
+  }
+  const ledger = new RetryLedger();
+  const file = new File([Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])], "receipt.png", { type: "image/png" });
+  const creation = new TransactionReceiptCreation(ledger, "create_transaction", {
+    date, type: "income", description: "With receipt", amount: 25, category: "", walletId: "mock-cash", toWalletId: "",
+  }, file);
+  await assert.rejects(creation.save(() => {}), /Connection lost/);
+  assert.equal(creation.transactionCreated, false);
+  await assert.rejects(creation.save(() => {}), /Connection lost/);
+  assert.equal(creation.transactionCreated, true);
+  const snapshot = await creation.save(() => {});
+  assert.equal(ledger.creationIds.length, 2);
+  assert.equal(ledger.creationIds[0], ledger.creationIds[1]);
+  assert.equal(ledger.receiptIds[0], ledger.receiptIds[1]);
+  assert.equal(snapshot.transactions.filter((transaction) => transaction.description === "With receipt").length, 1);
+  assert.equal(snapshot.transactions.find((transaction) => transaction.description === "With receipt")?.hasReceipt, true);
+});
+
+test("refuses to upload if the server does not confirm the requested transaction ID", async () => {
+  class UnconfirmedLedger extends MockLedger {
+    async apply() { return this.load(); }
+    async setReceipt(): Promise<never> { throw new Error("Unexpected receipt upload"); }
+  }
+  const file = new File(["receipt"], "receipt.png", { type: "image/png" });
+  const creation = new TransactionReceiptCreation(new UnconfirmedLedger(), "create_transaction", {}, file);
+  await assert.rejects(creation.save(() => {}), /did not confirm the transaction ID/);
+  assert.equal(creation.transactionCreated, false);
+});
+
+test("retries a collected income receipt with a replacement after a known failure", async () => {
+  class ReceiptFailureLedger extends MockLedger {
+    receiptIds: string[] = [];
+    async setReceipt(requestId: string, transactionId: string, input: ReceiptInput) {
+      this.receiptIds.push(requestId);
+      if (this.receiptIds.length === 1) throw new LedgerRequestError("Bad file.", false);
+      return super.setReceipt(requestId, transactionId, input);
+    }
+  }
+  const ledger = new ReceiptFailureLedger();
+  const initial = await ledger.apply("collection-for-receipt", "create_collection", { title: "Fund", target: 200 });
+  const file = new File([Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])], "receipt.png", { type: "image/png" });
+  const creation = new TransactionReceiptCreation(ledger, "create_collected_income", {
+    date, type: "income", description: "Collected receipt", amount: 25, category: "",
+    walletId: "mock-cash", toWalletId: "", collectionId: initial.collections![0].id,
+  }, file);
+  await assert.rejects(creation.save(() => {}), /Bad file/);
+  assert.equal(creation.transactionCreated, true);
+  creation.replaceReceipt(file);
+  const snapshot = await creation.save(() => {});
+  assert.notEqual(ledger.receiptIds[0], ledger.receiptIds[1]);
+  const matches = snapshot.transactions.filter((transaction) => transaction.description === "Collected receipt");
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].hasReceipt, true);
+  assert.equal(matches[0].collectionId, initial.collections![0].id);
 });
 
 test("mock ledger rejects invalid dates and negative historical balances atomically", async () => {

@@ -34,8 +34,8 @@ Mock testing does not verify the real database, permissions, Drive integration, 
 ## Using the ledger
 
 - Create an account with at least one nonzero opening balance. Use its menu to add wallets; `Cash` must be available.
-- Use the action menu to record income, expenses, or transfers. Balances are derived from transactions, and the backend rejects changes that would make a historical balance negative.
-- Edit an amount with a reason. To correct a mistaken entry, use **Void** and provide a reason. Voids retain history, remove the balance effect, and cannot be undone. Record actual refunds as separate transactions.
+- Use the action menu to record income, expenses, or transfers, then attach a required receipt. Income and expense categories are optional on supported backends. Balances are derived from transactions, and the backend rejects changes that would make a historical balance negative.
+- Edit an amount or category with a reason; the change is recorded in history. To correct a mistaken entry, use **Void** and provide a reason. Voids retain history, remove the balance effect, and cannot be undone. Record actual refunds as separate transactions.
 - To add or replace a receipt, open **Edit** and select **Receipt**. Replacements require a reason. Use **View receipt** on the card or in its history.
 - Use the copy icon before **Recorded by** to copy a transaction's ID. Production IDs are UUIDs; mock IDs are for testing only.
 - Create collections with a title and an optional goal. Link income when recording it, or open the transaction actions and choose **Add to collection** or **Change collection**. Swipe left on mobile, or hover and select **Edit** on desktop to open the actions. Collection totals exclude voided income; linked transactions remain in the main ledger and are counted once. Editing a collection or changing a link requires a reason.
@@ -60,6 +60,7 @@ The database schema, Supabase functions, policies, and migrations are managed se
 4. Configure read access for signed-in officers and editor authorization for approved roles. The separately managed receipt authorization currently uses active Treasurer, Treasurer Secretariat, and Auditor assignments. A missing assignment must not grant editing access or prevent ledger read access.
 5. Configure a private Realtime Broadcast channel named `ledger-updates`. Successful writes emit a `changed` event without ledger data; authenticated officers must be allowed to receive it. The app then reloads its protected snapshot.
 6. Deploy the separately managed collections backend and its snapshot capability before using collections in production. Until then, the app hides collections; the current officer position also falls back to a generic label if unavailable. Optional goals and collection archiving/deletion each require separately managed backend upgrades; until their capabilities are available, goals remain required and lifecycle actions are hidden.
+7. Deploy the separately managed transaction receipt creation and category edit changes and their snapshot capabilities. Transaction creation is unavailable until receipt creation is supported; optional categories and category editing require the category capability.
 
 Copy `.env.example` to `.env` for a production build:
 
@@ -85,7 +86,7 @@ The separately managed Edge Function must enforce the same JPEG, PNG, and WebP u
 
 The service checks file signatures and size, but does not fully validate or scan file contents. A matching image signature does not guarantee a safe file.
 
-Drive and PostgreSQL cannot commit together. An interrupted save can leave an unlinked Drive file. Retry the same form unchanged, then inspect the transaction before selecting a different file. Administrators should reconcile unlinked files before deleting them.
+Drive and PostgreSQL cannot commit together. A transaction can be saved before its receipt, and an interrupted upload can leave an unlinked Drive file. Retry the same form unchanged. If you close it or reload, inspect the ledger and add the receipt to the existing transaction rather than creating it again. Administrators should reconcile unlinked files before deleting them.
 
 ### Deploy
 

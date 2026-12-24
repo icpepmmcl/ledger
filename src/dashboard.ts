@@ -12,6 +12,7 @@ import { matchesTransactionSearch, matchingSearchMonths } from "./transaction-se
 import { createTransaction, editTransaction, editTransactionCategory, expenseTransactionWallets, transactionCategories, transactionWallets } from "./transactions";
 import { MAX_RECEIPT_BYTES, RECEIPT_TYPES, RECEIPT_UPLOAD_ERROR } from "./receipt-validation";
 import { collectionProjection, renderCollection, type Collection } from "./collections";
+import { TransactionReceiptCreation } from "./transaction-receipt";
 
 type DashboardViewState = {
   selectedMonth: number;
@@ -46,6 +47,8 @@ export class Dashboard {
   private canWrite = false;
   private voidEnabled = false;
   private receiptsEnabled = false;
+  private transactionReceiptCreationEnabled = false;
+  private categoryEditsEnabled = false;
   private active = false;
   private saving = false;
   private sync: LedgerSync<LedgerSnapshot> | null = null;
@@ -76,6 +79,8 @@ export class Dashboard {
     this.canWrite = snapshot.canWrite;
     this.voidEnabled = snapshot.voidEnabled;
     this.receiptsEnabled = snapshot.receiptsEnabled === true;
+    this.transactionReceiptCreationEnabled = snapshot.transactionReceiptCreationEnabled === true;
+    this.categoryEditsEnabled = snapshot.categoryEditsEnabled === true;
   }
 
   private async save(action: LedgerAction, payload: Record<string, unknown>, form: HTMLFormElement, modal: HTMLDialogElement): Promise<boolean> {
@@ -156,6 +161,7 @@ export class Dashboard {
       (snapshot) => {
         if (JSON.stringify(snapshot) === JSON.stringify({
           canWrite: this.canWrite, voidEnabled: this.voidEnabled, receiptsEnabled: this.receiptsEnabled,
+          transactionReceiptCreationEnabled: this.transactionReceiptCreationEnabled, categoryEditsEnabled: this.categoryEditsEnabled,
           collectionsEnabled: this.collectionsEnabled, collectionGoalsOptional: this.collectionGoalsOptional,
           collectionLifecycleEnabled: this.collectionLifecycleEnabled, collections: this.collections,
           ...(this.officerPosition ? { officerPosition: this.officerPosition } : {}),
@@ -473,7 +479,7 @@ export class Dashboard {
           </div>
           <div class="transaction-actions">
             <button class="transaction-actions__option" type="button" id="action-edit">
-              <span><strong>Edit transaction</strong><small>${this.receiptsEnabled ? "Correct the amount or manage a receipt" : "Correct the amount and add a reason"}</small></span><span aria-hidden="true">›</span>
+              <span><strong>Edit transaction</strong><small>${this.categoryEditsEnabled ? `Edit the amount or category${this.receiptsEnabled ? ", or manage a receipt" : ""}` : this.receiptsEnabled ? "Correct the amount or manage a receipt" : "Correct the amount and add a reason"}</small></span><span aria-hidden="true">›</span>
             </button>
             ${this.collectionsEnabled ? `<button class="transaction-actions__option" type="button" id="action-collection" hidden>
               <span><strong>Add to collection</strong><small>Link this income to a collection</small></span><span aria-hidden="true">›</span>
@@ -633,8 +639,9 @@ export class Dashboard {
           </div>
           <form class="account-form" id="transaction-form" novalidate>
             <div class="transaction-form__progress" id="transaction-progress" role="progressbar"
-              aria-label="Transaction progress" aria-valuemin="0" aria-valuemax="2" aria-valuenow="0"
-              aria-valuetext="Step 1 of 2" aria-live="polite">
+              aria-label="Transaction progress" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0"
+              aria-valuetext="Step 1 of 3" aria-live="polite">
+              <span class="transaction-form__progress-pill" aria-hidden="true"></span>
               <span class="transaction-form__progress-pill" aria-hidden="true"></span>
               <span class="transaction-form__progress-pill" aria-hidden="true"></span>
             </div>
@@ -659,7 +666,7 @@ export class Dashboard {
                 <label for="transaction-category">Category</label>
                 <div class="account-position" id="transaction-category-picker">
                   <input id="transaction-category" type="text" role="combobox" aria-autocomplete="list"
-                    aria-controls="transaction-categories" aria-expanded="false" autocomplete="off" placeholder="Search or add a category (optional)" />
+                    aria-controls="transaction-categories" aria-expanded="false" autocomplete="off" placeholder="Search or add a category${this.categoryEditsEnabled ? " (optional)" : ""}" />
                   <div class="account-position__list" id="transaction-categories" role="listbox" aria-label="Categories" hidden>
                     ${transactionCategories(this.transactions).map((category, index) => `<div class="account-position__option" id="transaction-category-option-${index}" role="option" aria-selected="false">${escapeHtml(category)}</div>`).join("")}
                   </div>
@@ -681,9 +688,28 @@ export class Dashboard {
                 ${renderTransactionPicker("transaction-destination", "Select a wallet", transactionWallets(this.wallets).map((wallet) => ({ value: wallet.id, label: wallet.name })))}
               </div>
             </div>
+            <div class="transaction-form__step" id="transaction-receipt" hidden>
+              <h3 id="transaction-receipt-heading" tabindex="-1">Add receipt</h3>
+              <div class="account-form__field" id="transaction-receipt-field">
+                <span class="receipt-file-label">Receipt file</span>
+                <input id="transaction-receipt-file" class="receipt-file-input" type="file"
+                  accept="image/jpeg,image/png,image/webp" aria-label="Transaction receipt file" aria-describedby="transaction-receipt-hint" />
+                <label class="receipt-dropzone" id="transaction-receipt-dropzone" for="transaction-receipt-file">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 16V4m-4 4 4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+                  </svg>
+                  <span>Drag and drop a receipt, or <strong>browse files</strong></span>
+                  <small id="transaction-receipt-name" aria-live="polite">No file selected</small>
+                </label>
+                <span class="account-form__hint" id="transaction-receipt-hint">JPEG, PNG or WebP, up to 10 MB. A receipt is required.</span>
+              </div>
+              <p class="account-form__error" id="transaction-receipt-error" role="alert" hidden></p>
+            </div>
             <div class="transaction-form__actions">
               <button class="button transaction-form__back" id="transaction-back" type="button" hidden>Back</button>
               <button class="button button--primary" id="transaction-submit" type="submit">Next</button>
+              <div class="receipt-upload-progress" id="transaction-receipt-progress" role="progressbar" aria-label="Receipt upload"
+                aria-valuemin="0" aria-valuemax="100" tabindex="-1" hidden><span>Creating transaction…</span></div>
             </div>
           </form>
         </dialog>
@@ -1210,11 +1236,27 @@ export class Dashboard {
     const transactionDestinationField = this.root.querySelector<HTMLElement>("#transaction-destination-field")!;
     const transactionDetails = this.root.querySelector<HTMLElement>("#transaction-details")!;
     const transactionWalletsStep = this.root.querySelector<HTMLElement>("#transaction-wallets")!;
+    const transactionReceiptStep = this.root.querySelector<HTMLElement>("#transaction-receipt")!;
+    const transactionReceiptField = this.root.querySelector<HTMLElement>("#transaction-receipt-field")!;
+    const transactionReceiptFile = this.root.querySelector<HTMLInputElement>("#transaction-receipt-file")!;
+    const transactionReceiptDropzone = this.root.querySelector<HTMLLabelElement>("#transaction-receipt-dropzone")!;
+    const transactionReceiptName = this.root.querySelector<HTMLElement>("#transaction-receipt-name")!;
+    const transactionReceiptError = this.root.querySelector<HTMLElement>("#transaction-receipt-error")!;
+    const transactionReceiptProgress = this.root.querySelector<HTMLElement>("#transaction-receipt-progress")!;
+    const transactionReceiptProgressLabel = transactionReceiptProgress.querySelector<HTMLElement>("span")!;
     const transactionProgress = this.root.querySelector<HTMLElement>("#transaction-progress")!;
     const transactionBack = this.root.querySelector<HTMLButtonElement>("#transaction-back")!;
     const transactionSubmit = this.root.querySelector<HTMLButtonElement>("#transaction-submit")!;
     let transactionType: Transaction["type"] = "expense";
-    let transactionStep = 1;
+    let transactionStep: 1 | 2 | 3 = 1;
+    let selectedTransactionReceipt: File | null = null;
+    let transactionCreation: TransactionReceiptCreation | null = null;
+    const warnPendingTransaction = (event: BeforeUnloadEvent): void => {
+      if (!transactionCreation) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warnPendingTransaction);
     const categoryPicker = this.root.querySelector<HTMLElement>("#transaction-category-picker")!;
     const categoryList = this.root.querySelector<HTMLElement>("#transaction-categories")!;
     const categoryPopup = createPickerPopup(categoryList, transactionCategory);
@@ -1284,6 +1326,7 @@ export class Dashboard {
       const collectionField = this.root.querySelector<HTMLElement>("#transaction-collection-field");
       if (collectionField) collectionField.hidden = transactionType !== "income";
       transactionCategoryField.hidden = transfer;
+      transactionCategory.required = !transfer && !this.categoryEditsEnabled;
       transactionCategory.disabled = transfer;
       transactionDestinationField.hidden = !transfer;
       transactionTitle.placeholder = transfer ? "e.g. Wallet transfer" : transactionType === "income" ? "e.g. Membership dues" : "e.g. Office supplies";
@@ -1313,14 +1356,15 @@ export class Dashboard {
     const transactionCollection = this.collectionsEnabled
       ? setupTransactionPicker(transactionModal, "transaction-collection", "None") : null;
     transactionAmount.addEventListener("input", syncTransferWallets);
-    const setTransactionStep = (step: 1 | 2, focus = true): void => {
+    const setTransactionStep = (step: 1 | 2 | 3, focus = true): void => {
       transactionStep = step;
       transactionDetails.hidden = step !== 1;
       transactionWalletsStep.hidden = step !== 2;
+      transactionReceiptStep.hidden = step !== 3;
       transactionBack.hidden = step === 1;
-      transactionSubmit.textContent = step === 1 ? "Next" : "Create transaction";
+      transactionSubmit.textContent = step === 3 ? "Create transaction" : "Next";
       transactionProgress.setAttribute("aria-valuenow", String(step - 1));
-      transactionProgress.setAttribute("aria-valuetext", `Step ${step} of 2`);
+      transactionProgress.setAttribute("aria-valuetext", `Step ${step} of 3`);
       transactionProgress.querySelectorAll<HTMLElement>(".transaction-form__progress-pill").forEach((pill, index) => {
         pill.classList.toggle("is-complete", index < step - 1);
       });
@@ -1328,12 +1372,14 @@ export class Dashboard {
       transactionWallet.close();
       transactionDestination.close();
       if (focus) {
-        this.root.querySelector<HTMLElement>(step === 1 ? "#transaction-details-heading" : "#transaction-wallets-heading")!.focus();
+        this.root.querySelector<HTMLElement>(step === 1 ? "#transaction-details-heading" :
+          step === 2 ? "#transaction-wallets-heading" : "#transaction-receipt-heading")!.focus();
       }
     };
     const validateTransactionDetails = (): boolean => {
       transactionTitle.setCustomValidity(transactionTitle.value.trim() ? "" : "Enter a title.");
-      transactionCategory.setCustomValidity("");
+      transactionCategory.setCustomValidity(transactionType === "transfer" || this.categoryEditsEnabled ||
+        transactionCategory.value.trim() ? "" : "Enter a category.");
       const fields = [transactionTitle, transactionAmount, transactionDate];
       if (transactionType !== "transfer") fields.push(transactionCategory);
       for (const field of fields) {
@@ -1342,7 +1388,17 @@ export class Dashboard {
       return true;
     };
     const openTransaction = (type: Transaction["type"], date: string): void => {
+      if (!this.receiptsEnabled || !this.transactionReceiptCreationEnabled) {
+        showToast("Transaction creation with receipts is unavailable until the ledger backend is updated.", "error");
+        return;
+      }
       transactionForm.reset();
+      transactionCreation = null;
+      selectedTransactionReceipt = null;
+      transactionReceiptName.textContent = "No file selected";
+      transactionReceiptError.hidden = true;
+      transactionReceiptField.inert = false;
+      transactionBack.disabled = false;
       transactionTitle.setCustomValidity("");
       transactionCategory.setCustomValidity("");
       transactionType = type;
@@ -1357,12 +1413,23 @@ export class Dashboard {
       transactionModal.showModal();
       if (!window.matchMedia("(pointer: coarse)").matches) transactionTitle.focus();
     };
-    transactionBack.addEventListener("click", () => setTransactionStep(1));
-    transactionModal.querySelector<HTMLButtonElement>(".edit-modal__close")!.addEventListener("click", () => transactionModal.close());
+    transactionBack.addEventListener("click", () => setTransactionStep(transactionStep === 3 ? 2 : 1));
+    const allowTransactionClose = (): boolean => !this.saving && (!transactionCreation ||
+      window.confirm("The transaction may already be saved without its receipt. Close and inspect the ledger before creating it again?"));
+    transactionModal.querySelector<HTMLButtonElement>(".edit-modal__close")!.addEventListener("click", () => {
+      if (allowTransactionClose()) transactionModal.close();
+    });
     transactionModal.addEventListener("click", (event) => {
-      if (event.target === transactionModal && !this.saving) transactionModal.close();
+      if (event.target === transactionModal && allowTransactionClose()) transactionModal.close();
+    });
+    transactionModal.addEventListener("cancel", (event) => {
+      if (!allowTransactionClose()) event.preventDefault();
     });
     transactionModal.addEventListener("close", () => {
+      if (transactionCreation) {
+        transactionCreation = null;
+        showToast("Inspect the ledger for the transaction and add its receipt before creating it again.", "error");
+      }
       closeCategories();
       transactionWallet.close();
       transactionDestination.close();
@@ -1375,52 +1442,165 @@ export class Dashboard {
       transactionModal.querySelectorAll<HTMLElement>(".toast--error")
         .forEach((toast) => toast.dispatchEvent(new Event("toast:dismiss")));
     });
+    const selectTransactionReceipt = (file: File | null): void => {
+      selectedTransactionReceipt = null;
+      transactionReceiptName.textContent = "No file selected";
+      transactionReceiptError.hidden = true;
+      if (!file) return;
+      if (!RECEIPT_TYPES.has(file.type) || file.size <= 0 || file.size > MAX_RECEIPT_BYTES) {
+        transactionReceiptFile.value = "";
+        transactionReceiptError.textContent = RECEIPT_UPLOAD_ERROR;
+        transactionReceiptError.hidden = false;
+        return;
+      }
+      selectedTransactionReceipt = file;
+      transactionReceiptName.textContent = file.name;
+      transactionCreation?.replaceReceipt(file);
+    };
+    transactionReceiptFile.addEventListener("change", () =>
+      selectTransactionReceipt(transactionReceiptFile.files?.[0] ?? null));
+    transactionReceiptDropzone.addEventListener("dragover", (event) => {
+      if (!event.dataTransfer?.types.includes("Files")) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      transactionReceiptDropzone.classList.add("is-dragging");
+    });
+    transactionReceiptDropzone.addEventListener("dragleave", (event) => {
+      if (event.relatedTarget instanceof Node && transactionReceiptDropzone.contains(event.relatedTarget)) return;
+      transactionReceiptDropzone.classList.remove("is-dragging");
+    });
+    transactionReceiptDropzone.addEventListener("drop", (event) => {
+      event.preventDefault();
+      transactionReceiptDropzone.classList.remove("is-dragging");
+      const files = event.dataTransfer?.files;
+      transactionReceiptFile.value = "";
+      if (!files || files.length !== 1) {
+        selectTransactionReceipt(null);
+        transactionReceiptError.textContent = "Drop one receipt file.";
+        transactionReceiptError.hidden = false;
+        return;
+      }
+      selectTransactionReceipt(files[0]);
+    });
     transactionForm.addEventListener("submit", async (event) => {
       event.preventDefault();
+      if (this.saving) return;
       if (transactionStep === 1) {
         if (validateTransactionDetails()) setTransactionStep(2);
         return;
       }
-      if (![transactionTitle, transactionAmount, transactionDate, ...(transactionType === "transfer" ? [] : [transactionCategory])].every((field) => field.checkValidity())) {
-        setTransactionStep(1);
-        validateTransactionDetails();
-        return;
+      if (!transactionCreation) {
+        if (![transactionTitle, transactionAmount, transactionDate, ...(transactionType === "transfer" ? [] : [transactionCategory])].every((field) => field.checkValidity())) {
+          setTransactionStep(1);
+          validateTransactionDetails();
+          return;
+        }
+        if (!transactionWallet.value()) {
+          setTransactionStep(2);
+          showToast("Select an existing account wallet.", "error", transactionModal);
+          transactionWallet.focus();
+          return;
+        }
+        if (transactionType === "transfer" && !transactionDestination.value()) {
+          setTransactionStep(2);
+          showToast("Select a destination wallet.", "error", transactionModal);
+          transactionDestination.focus();
+          return;
+        }
+        const input = {
+          id: crypto.randomUUID(),
+          date: transactionDate.value,
+          type: transactionType,
+          description: transactionTitle.value,
+          amount: transactionAmount.valueAsNumber,
+          category: transactionCategory.value,
+          walletId: transactionWallet.value(),
+          toWalletId: transactionDestination.value(),
+        };
+        const result = createTransaction(this.wallets, this.transactions, input);
+        if (result.error !== undefined) {
+          showToast(result.error, "error", transactionModal);
+          return;
+        }
+        if (transactionStep === 2) {
+          setTransactionStep(3);
+          return;
+        }
+        if (!selectedTransactionReceipt) {
+          transactionReceiptError.textContent = "Select a receipt file.";
+          transactionReceiptError.hidden = false;
+          transactionReceiptFile.focus();
+          return;
+        }
+        const { id: _id, ...payload } = input;
+        const collectionId = transactionType === "income" ? transactionCollection?.value() : "";
+        transactionCreation = new TransactionReceiptCreation(this.ledger,
+          collectionId ? "create_collected_income" : "create_transaction",
+          collectionId ? { ...payload, collectionId } : payload, selectedTransactionReceipt);
       }
-      if (!transactionWallet.value()) {
-        showToast("Select an existing account wallet.", "error", transactionModal);
-        transactionWallet.focus();
-        return;
-      }
-      if (transactionType === "transfer" && !transactionDestination.value()) {
-        showToast("Select a destination wallet.", "error", transactionModal);
-        transactionDestination.focus();
-        return;
-      }
-      const input = {
-        id: crypto.randomUUID(),
-        date: transactionDate.value,
-        type: transactionType,
-        description: transactionTitle.value,
-        amount: transactionAmount.valueAsNumber,
-        category: transactionCategory.value,
-        walletId: transactionWallet.value(),
-        toWalletId: transactionDestination.value(),
-      };
-      const result = createTransaction(this.wallets, this.transactions, input);
-      if (result.error !== undefined) {
-        showToast(result.error, "error", transactionModal);
+      if (!selectedTransactionReceipt) {
+        transactionReceiptError.textContent = "Select a receipt file.";
+        transactionReceiptError.hidden = false;
         return;
       }
       const date = transactionDate.value;
-      const { id: _id, ...payload } = input;
-      const collectionId = transactionType === "income" ? transactionCollection?.value() : "";
-      if (!await this.save(collectionId ? "create_collected_income" : "create_transaction",
-        collectionId ? { ...payload, collectionId } : payload, transactionForm, transactionModal)) return;
-      transactionModal.close();
-      this.cleanupDashboard?.();
-      this.cleanupDashboard = null;
-      this.renderDashboard(date);
-      showToast("Transaction created.", "info");
+      const creation = transactionCreation;
+      this.saving = true;
+      this.sync?.request();
+      transactionReceiptField.inert = true;
+      transactionBack.disabled = true;
+      const close = transactionModal.querySelector<HTMLButtonElement>(".edit-modal__close")!;
+      close.disabled = true;
+      transactionSubmit.hidden = true;
+      transactionReceiptProgress.hidden = false;
+      transactionReceiptProgress.removeAttribute("aria-valuenow");
+      transactionReceiptProgress.style.setProperty("--receipt-progress", "0%");
+      transactionReceiptProgressLabel.textContent = creation.transactionCreated ? "Uploading receipt…" : "Creating transaction…";
+      transactionReceiptProgress.focus();
+      try {
+        const snapshot = await creation.save((percent) => {
+          if (percent === null) {
+            transactionReceiptProgress.removeAttribute("aria-valuenow");
+            transactionReceiptProgressLabel.textContent = "Uploading receipt…";
+          } else {
+            transactionReceiptProgress.style.setProperty("--receipt-progress", `${percent}%`);
+            transactionReceiptProgress.setAttribute("aria-valuenow", String(percent));
+            transactionReceiptProgressLabel.textContent = percent === 100
+              ? "Uploaded 100% — saving receipt…" : `Uploading receipt… ${percent}%`;
+          }
+        });
+        if (!this.active || !transactionModal.isConnected) return;
+        this.setSnapshot(snapshot);
+        transactionCreation = null;
+        transactionModal.close();
+        this.cleanupDashboard?.();
+        this.cleanupDashboard = null;
+        this.renderDashboard(date);
+        showToast("Transaction and receipt saved.", "info");
+      } catch (error) {
+        if (!(error instanceof LedgerRequestError)) console.error("Could not save the transaction and receipt.", error);
+        if (this.active && transactionModal.isConnected) {
+          const knownFailure = error instanceof LedgerRequestError && !error.outcomeUnknown;
+          if (knownFailure && !creation.transactionCreated) {
+            transactionCreation = null;
+            transactionBack.disabled = false;
+            transactionReceiptField.inert = false;
+          } else if (knownFailure && creation.transactionCreated) {
+            transactionReceiptField.inert = false;
+          }
+          const detail = error instanceof LedgerRequestError ? error.message : "The outcome could not be confirmed.";
+          showToast(creation.transactionCreated
+            ? `Transaction saved; receipt not confirmed. ${detail} Retry the receipt.`
+            : `${detail} Retry without changing the form if the outcome is uncertain.`, "error", transactionModal);
+        }
+      } finally {
+        this.saving = false;
+        transactionReceiptProgress.hidden = true;
+        transactionSubmit.hidden = false;
+        transactionSubmit.textContent = transactionCreation ? "Retry save" : "Create transaction";
+        close.disabled = false;
+        if (this.active && transactionModal.isConnected && transactionModal.open) transactionSubmit.focus();
+      }
     });
     this.root.querySelectorAll<HTMLElement>(".fab-action").forEach((action) => {
       action.addEventListener("click", () => {
@@ -2131,6 +2311,7 @@ const toggleType = (filter: string): void => {
       if (!await this.save("edit_transaction", {
         transactionId: transaction.id,
         category: editCategory.value.trim() || null,
+        expectedCategory: transaction.category ?? null,
         reason: editCategoryReason.value,
       }, editCategoryForm, editModal)) return;
       editModal.close();
@@ -2154,10 +2335,11 @@ const toggleType = (filter: string): void => {
       editCategory.value = transaction.category ?? "";
       editError.hidden = true;
       editCategoryError.hidden = true;
-      editKindCategory.hidden = transaction.type === "transfer";
+      editKindCategory.hidden = transaction.type === "transfer" || !this.categoryEditsEnabled;
       if (editKind) {
-        editKind.hidden = transaction.type === "transfer" && !this.receiptsEnabled;
-        editKind.dataset.editCount = transaction.type === "transfer" || !this.receiptsEnabled ? "2" : "3";
+        const count = 1 + Number(!editKindCategory.hidden) + Number(this.receiptsEnabled);
+        editKind.hidden = count === 1;
+        editKind.dataset.editCount = String(count);
       }
       this.root.querySelector<HTMLElement>("#edit-modal-title")!.textContent = `Edit ${transaction.description}`;
       editModal.showModal();
@@ -2277,6 +2459,7 @@ const toggleType = (filter: string): void => {
       document.removeEventListener("pointerdown", closeAccountMenuOnOutsideClick);
       document.removeEventListener("visibilitychange", refreshToday);
       window.removeEventListener("focus", refreshToday);
+      window.removeEventListener("beforeunload", warnPendingTransaction);
       window.clearTimeout(dayTimer);
       closeAccountMenus();
       walletPopup.close();
