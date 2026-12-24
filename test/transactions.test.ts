@@ -99,31 +99,29 @@ test("edits income and expense totals while preserving original and previous edi
     assert.equal(edited.transaction?.initialAmount, 10);
     assert.equal(edited.transaction?.editHistory[0].description, "Corrected receipt");
     assert.ok(edited.transaction?.editHistory[0].createdAt);
-    const zero = editTransaction(edited.wallets!, edited.transaction!, 0, "Cancelled");
-    assert.equal(zero.wallets?.[0].balance, 100);
-    assert.deepEqual(zero.transaction?.editHistory.map((edit) => edit.amount), [20, 0]);
+    assert.deepEqual(edited.transaction?.editHistory.map((edit) => edit.amount), [20]);
     assert.equal(created.transaction?.editHistory.length, 0);
     assert.equal(wallets[0].balance, 100);
   }
 });
 
-test("edits transfer totals in both wallets, including a full reversal", () => {
+test("edits transfer totals in both wallets", () => {
   const created = createTransaction(wallets, transactions, { ...input, type: "transfer", amount: 10, toWalletId: "2" });
   const edited = editTransaction(created.wallets!, created.transaction!, 25, "Correction");
   assert.deepEqual(edited.wallets?.slice(0, 2).map((wallet) => wallet.balance), [75, 25]);
-  const reversed = editTransaction(edited.wallets!, edited.transaction!, 0, "Wrong destination");
-  assert.deepEqual(reversed.wallets?.slice(0, 2).map((wallet) => wallet.balance), [100, 0]);
+  const reduced = editTransaction(edited.wallets!, edited.transaction!, 5, "Correction");
+  assert.deepEqual(reduced.wallets?.slice(0, 2).map((wallet) => wallet.balance), [95, 5]);
 });
 
 test("rejects invalid edits and corrections that would overdraw either wallet", () => {
   const transfer = createTransaction(wallets, transactions, { ...input, type: "transfer", amount: 10, toWalletId: "2" });
   assert.ok(editTransaction(transfer.wallets!, transfer.transaction!, 101, "Too much").error);
   const spent = transfer.wallets!.map((wallet) => wallet.id === "2" ? { ...wallet, balance: 5 } : wallet);
-  assert.ok(editTransaction(spent, transfer.transaction!, 0, "Reverse").error);
+  assert.ok(editTransaction(spent, transfer.transaction!, 4, "Correction").error);
   const income = createTransaction(wallets, transactions, { ...input, type: "income", amount: 10 });
   const incomeSpent = income.wallets!.map((wallet) => wallet.id === "1" ? { ...wallet, balance: 5 } : wallet);
-  assert.ok(editTransaction(incomeSpent, income.transaction!, 0, "Reverse").error);
-  for (const amount of [-1, NaN, 1.001, 100_000_000_000_000]) {
+  assert.ok(editTransaction(incomeSpent, income.transaction!, 4, "Correction").error);
+  for (const amount of [0, -1, NaN, 0.001, 1.001, 100_000_000_000_000]) {
     assert.ok(editTransaction(transfer.wallets!, transfer.transaction!, amount, "Correction").error);
   }
   assert.ok(editTransaction(transfer.wallets!, transfer.transaction!, 5, "  ").error);
@@ -131,16 +129,14 @@ test("rejects invalid edits and corrections that would overdraw either wallet", 
   assert.equal(transfer.transaction?.editHistory.length, 0);
 });
 
-test("rejects unchanged totals without adding history, while allowing a correction to zero", () => {
+test("rejects unchanged and zero totals without adding history", () => {
   const created = createTransaction(wallets, transactions, { ...input, amount: 10 });
   assert.equal(editTransaction(created.wallets!, created.transaction!, 10, "No change").error,
     "Enter a total different from the current amount.");
   assert.equal(created.transaction?.editHistory.length, 0);
-  const zero = editTransaction(created.wallets!, created.transaction!, 0, "Correction");
-  assert.equal(zero.transaction?.amount, 0);
-  assert.equal(zero.transaction?.editHistory.length, 1);
-  assert.equal(editTransaction(zero.wallets!, zero.transaction!, 0, "Still zero").error,
-    "Enter a total different from the current amount.");
+  assert.equal(editTransaction(created.wallets!, created.transaction!, 0, "Correction").error,
+    "Enter a total greater than zero with at most two decimal places.");
+  assert.equal(created.transaction?.editHistory.length, 0);
 });
 
 test("reactivates a historical wallet when a correction restores its balance", () => {

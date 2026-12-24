@@ -56,12 +56,13 @@ export function editTransaction(
   amount: number,
   reason: string,
 ): { wallets: Wallet[]; transaction: Transaction; error?: never } | { error: string; wallets?: never; transaction?: never } {
+  if (transaction.void) return { error: "Voided transactions cannot be edited." };
   const description = reason.trim();
   if (!description) return { error: "Enter a reason for the edit." };
   const cents = Math.round(amount * 100);
-  if (!Number.isFinite(amount) || amount < 0 || !Number.isSafeInteger(cents) ||
+  if (!Number.isFinite(amount) || amount <= 0 || cents === 0 || !Number.isSafeInteger(cents) ||
       Math.abs(amount * 100 - cents) > 0.000001) {
-    return { error: "Enter a non-negative total with at most two decimal places." };
+    return { error: "Enter a total greater than zero with at most two decimal places." };
   }
   const previousCents = Math.round(transaction.amount * 100);
   if (!Number.isSafeInteger(previousCents)) return { error: "The transaction amount is invalid." };

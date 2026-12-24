@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   formatTransactionAmount,
   renderTransactionHistory,
+  renderTransactionVoid,
   type Transaction,
 } from "../src/transaction-history.ts";
 
@@ -27,6 +28,22 @@ test("shows the initial amount and adjustment while keeping the card total", () 
     `+ ₱${(500).toLocaleString()}`,
   ]);
   assert.equal(formatTransactionAmount(transaction.type, transaction.amount), `+ ₱${(5500).toLocaleString()}`);
+});
+
+test("renders escaped void reason, officer, and timestamp without exposing the account ID", () => {
+  const voided: Transaction = {
+    ...transaction,
+    void: { reason: "<duplicate>", createdBy: "account-1", createdByPosition: "Treasurer",
+      createdAt: "2026-12-24T00:00:00Z" },
+  };
+  const details = renderTransactionVoid(voided);
+  assert.match(details, /Void reason/);
+  assert.match(details, /&lt;duplicate&gt;/);
+  assert.match(details, /Voided by Treasurer/);
+  assert.ok(details.includes(new Date(voided.void!.createdAt).toLocaleString()));
+  assert.doesNotMatch(details, /account-1|Account:/);
+  assert.ok(renderTransactionHistory(voided).includes("Additional dues"));
+  assert.equal(renderTransactionVoid(transaction), "");
 });
 
 test("calculates each increase, decrease, and unchanged edit from the previous total", () => {

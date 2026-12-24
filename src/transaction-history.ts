@@ -9,6 +9,13 @@ export type TransactionEdit = {
   createdByPosition?: string;
 };
 
+export type TransactionVoid = {
+  reason: string;
+  createdAt: string;
+  createdBy: string;
+  createdByPosition: string;
+};
+
 export type Transaction = {
   id: string;
   date: string;
@@ -27,6 +34,7 @@ export type Transaction = {
   createdAt?: string;
   createdByPosition?: string;
   editHistory: TransactionEdit[];
+  void?: TransactionVoid;
 };
 
 export function formatTransactionAmount(type: Transaction["type"], amount: number): string {
@@ -84,5 +92,17 @@ export function renderTransactionHistory(transaction: Transaction): string {
           .join("")}
       </div>
     </details>
+  `;
+}
+
+export function renderTransactionVoid(transaction: Transaction): string {
+  const entry = transaction.void;
+  if (!entry) return "";
+  return `
+    <div class="tx-item__void-details">
+      <strong>Void reason</strong>
+      <span>${escapeHtml(entry.reason)}</span>
+      <small>Voided by ${escapeHtml(entry.createdByPosition)} &middot; ${escapeHtml(new Date(entry.createdAt).toLocaleString())}</small>
+    </div>
   `;
 }

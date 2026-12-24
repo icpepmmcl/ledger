@@ -1,0 +1,132 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { isMockEnvironment, MockLedger } from "../src/mock-ledger.ts";
+import { ledgerToday, monthDates, monthIndex } from "../src/transaction-calendar.ts";
+
+const today = ledgerToday();
+const date = monthDates(monthIndex(today), today)[0];
+
+test("development and loopback hosts always use the mock ledger", () => {
+  for (const host of ["localhost", "LOCALHOST", "demo.localhost", "127.0.0.1", "127.1.2.3", "::1", "[::1]"]) {
+    assert.equal(isMockEnvironment(false, host), true);
+  }
+  assert.equal(isMockEnvironment(true, "example.com"), true);
+  assert.equal(isMockEnvironment(false, "example.com"), false);
+  assert.equal(isMockEnvironment(false, "localhost.example.com"), false);
+});
+
+test("mock changes are isolated, idempotent and reset with a new ledger", async () => {
+  const ledger = new MockLedger();
+  const payload = {
+    date, type: "income", description: "Test income", amount: 25, category: "Test",
+    walletId: "mock-cash", toWalletId: "",
+  };
+  const result = await ledger.apply("request", "create_transaction", payload);
+  assert.equal(result.wallets[0].balance, 1025);
+  assert.equal((await ledger.apply("request", "create_transaction", payload)).wallets[0].balance, 1025);
+  await assert.rejects(ledger.apply("request", "create_transaction", { ...payload, amount: 1 }), /already used/);
+  result.wallets[0].balance = 0;
+  assert.equal((await ledger.load()).wallets[0].balance, 1025);
+  assert.equal((await new MockLedger().load()).wallets[0].balance, 1000);
+});
+
+test("mock account, wallet and transaction edits update balances and history", async () => {
+  const ledger = new MockLedger();
+  await ledger.apply("account", "create_account", {
+    position: "Auditor", date, amounts: [{ type: "Cash", balance: 50 }],
+  });
+  let snapshot = await ledger.apply("wallet", "add_wallet", {
+    position: "Auditor", type: "GCash", balance: 10, date,
+  });
+  const auditorCash = snapshot.wallets.find((wallet) => wallet.name === "Auditor Cash")!;
+  const gcash = snapshot.wallets.find((wallet) => wallet.name === "Auditor GCash")!;
+  snapshot = await ledger.apply("transfer", "create_transaction", {
+    date, type: "transfer", description: "Test transfer", amount: 5, category: "",
+    walletId: auditorCash.id, toWalletId: gcash.id,
+  });
+  const transfer = snapshot.transactions.at(-1)!;
+  snapshot = await ledger.apply("edit", "edit_transaction", {
+    transactionId: transfer.id, amount: 8, reason: "Correction",
+  });
+  assert.equal(snapshot.wallets.find((wallet) => wallet.id === auditorCash.id)?.balance, 42);
+  assert.equal(snapshot.wallets.find((wallet) => wallet.id === gcash.id)?.balance, 18);
+  assert.equal(snapshot.transactions.at(-1)?.editHistory[0].description, "Correction");
+  await assert.rejects(ledger.apply("zero", "edit_transaction", {
+    transactionId: transfer.id, amount: 0, reason: "Invalid",
+  }), /greater than zero/);
+});
+
+test("mock ledger rejects invalid dates and negative historical balances atomically", async () => {
+  const ledger = new MockLedger();
+  const payload = {
+    date, type: "expense", description: "Test expense", amount: 900, category: "Test",
+    walletId: "mock-cash", toWalletId: "",
+  };
+  await assert.rejects(ledger.apply("bad-date", "create_transaction", { ...payload, date: "2026-07-31" }), /Choose a date/);
+  await ledger.apply("expense", "create_transaction", payload);
+  const snapshot = await ledger.apply("income", "create_transaction", { ...payload, type: "income" });
+  const opening = snapshot.transactions[0];
+  await assert.rejects(ledger.apply("edit", "edit_transaction", {
+    transactionId: opening.id, amount: 1, reason: "Correction",
+  }), /historical wallet balance/);
+  assert.equal((await ledger.load()).wallets[0].balance, 1000);
+});
+
+test("voids income and expense without losing the original and prevents later edits", async () => {
+  const ledger = new MockLedger();
+  for (const [type, expectedBalance] of [["income", 1000], ["expense", 1000]] as const) {
+    const snapshot = await ledger.apply(`create-${type}`, "create_transaction", {
+      date, type, description: `Test ${type}`, amount: 25, category: "Test", walletId: "mock-cash", toWalletId: "",
+    });
+    const transaction = snapshot.transactions.at(-1)!;
+    const payload = { transactionId: transaction.id, reason: " Duplicate ", expectedAmount: 25, expectedEditCount: 0 };
+    const voided = await ledger.apply(`void-${type}`, "void_transaction", payload);
+    assert.equal(voided.wallets[0].balance, expectedBalance);
+    assert.equal(voided.transactions.at(-1)?.amount, 25);
+    assert.equal(voided.transactions.at(-1)?.void?.reason, "Duplicate");
+    assert.equal((await ledger.apply(`void-${type}`, "void_transaction", payload)).wallets[0].balance, expectedBalance);
+    await assert.rejects(ledger.apply(`edit-${type}`, "edit_transaction", {
+      transactionId: transaction.id, amount: 30, reason: "Change",
+    }), /Voided transactions/);
+    await assert.rejects(ledger.apply(`again-${type}`, "void_transaction", payload), /already voided/);
+  }
+});
+
+test("voids both sides of a transfer and rejects stale or unsafe voids", async () => {
+  const ledger = new MockLedger();
+  let snapshot = await ledger.apply("wallet", "add_wallet", {
+    position: "Treasurer", type: "GCash", balance: 0, date,
+  });
+  const destination = snapshot.wallets.find((wallet) => wallet.type === "GCash")!;
+  snapshot = await ledger.apply("transfer", "create_transaction", {
+    date, type: "transfer", description: "Move", amount: 100, category: "", walletId: "mock-cash", toWalletId: destination.id,
+  });
+  const transfer = snapshot.transactions.at(-1)!;
+  await ledger.apply("edit", "edit_transaction", { transactionId: transfer.id, amount: 80, reason: "Corrected" });
+  const stale = { transactionId: transfer.id, reason: "Duplicate", expectedAmount: 100, expectedEditCount: 0 };
+  await assert.rejects(ledger.apply("stale", "void_transaction", stale), /changed/);
+  await ledger.apply("spend", "create_transaction", {
+    date, type: "expense", description: "Spent", amount: 50, category: "Test", walletId: destination.id, toWalletId: "",
+  });
+  const payload = { ...stale, expectedAmount: 80, expectedEditCount: 1 };
+  await assert.rejects(ledger.apply("unsafe", "void_transaction", payload), /historical wallet balance/);
+  snapshot = await ledger.load();
+  assert.equal(snapshot.wallets.find((wallet) => wallet.id === destination.id)?.balance, 30);
+  assert.equal(snapshot.transactions.find((item) => item.id === transfer.id)?.void, undefined);
+  await ledger.apply("refund", "create_transaction", {
+    date, type: "income", description: "Return", amount: 50, category: "Test", walletId: destination.id, toWalletId: "",
+  });
+  await assert.rejects(ledger.apply("still-unsafe", "void_transaction", payload), /historical wallet balance/);
+  const fresh = new MockLedger();
+  snapshot = await fresh.apply("wallet", "add_wallet", { position: "Treasurer", type: "GCash", balance: 0, date });
+  const freshDestination = snapshot.wallets.find((wallet) => wallet.type === "GCash")!;
+  snapshot = await fresh.apply("transfer", "create_transaction", {
+    date, type: "transfer", description: "Move", amount: 100, category: "", walletId: "mock-cash", toWalletId: freshDestination.id,
+  });
+  const freshTransfer = snapshot.transactions.at(-1)!;
+  snapshot = await fresh.apply("void", "void_transaction", {
+    transactionId: freshTransfer.id, reason: "Duplicate", expectedAmount: 100, expectedEditCount: 0,
+  });
+  assert.equal(snapshot.wallets.find((wallet) => wallet.id === "mock-cash")?.balance, 1000);
+  assert.equal(snapshot.wallets.find((wallet) => wallet.id === freshDestination.id)?.balance, 0);
+});

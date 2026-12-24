@@ -4,11 +4,18 @@ import type { Transaction, TransactionEdit } from "./transaction-history.ts";
 
 export type LedgerSnapshot = {
   canWrite: boolean;
+  voidEnabled: boolean;
   wallets: Wallet[];
   transactions: Transaction[];
 };
 
-export type LedgerAction = "create_account" | "add_wallet" | "create_transaction" | "edit_transaction";
+export type LedgerAction = "create_account" | "add_wallet" | "create_transaction" | "edit_transaction" | "void_transaction";
+
+export interface Ledger {
+  load(): Promise<LedgerSnapshot>;
+  apply(requestId: string, action: LedgerAction, payload: Record<string, unknown>): Promise<LedgerSnapshot>;
+  watch(onChange: () => void, onConnected: () => void, onError: (error: unknown) => void): () => void;
+}
 
 function object(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -46,6 +53,9 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
   if (typeof data.canWrite !== "boolean" || !Array.isArray(data.wallets) || !Array.isArray(data.transactions)) {
     throw new Error("The ledger response has an invalid shape.");
   }
+  if (data.voidEnabled !== undefined && typeof data.voidEnabled !== "boolean") {
+    throw new Error("The ledger response contains invalid void capability.");
+  }
   const wallets = data.wallets.map((value): Wallet => {
     const wallet = object(value);
     if (typeof wallet.inactive !== "boolean") throw new Error("The ledger response contains an invalid wallet.");
@@ -78,6 +88,18 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
       createdByPosition: text(entry.createdByPosition),
       editHistory: entry.editHistory.map(parseEdit),
     };
+    if (entry.void !== undefined && entry.void !== null) {
+      const voidEntry = object(entry.void);
+      transaction.void = {
+        reason: text(voidEntry.reason),
+        createdAt: text(voidEntry.createdAt),
+        createdBy: text(voidEntry.createdBy),
+        createdByPosition: text(voidEntry.createdByPosition),
+      };
+      if (Number.isNaN(Date.parse(transaction.void.createdAt))) {
+        throw new Error("The ledger response contains an invalid void timestamp.");
+      }
+    }
     if (entry.type === "transfer") {
       transaction.fromWalletId = text(entry.fromWalletId);
       transaction.fromWallet = text(entry.fromWallet);
@@ -98,7 +120,7 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
   if (new Set(transactions.map((transaction) => transaction.id)).size !== transactions.length) {
     throw new Error("The ledger response contains duplicate transactions.");
   }
-  return { canWrite: data.canWrite, wallets, transactions };
+  return { canWrite: data.canWrite, voidEnabled: data.voidEnabled === true, wallets, transactions };
 }
 
 export class LedgerRequestError extends Error {

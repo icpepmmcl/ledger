@@ -5,6 +5,8 @@ const ledgerDateFormatter = new Intl.DateTimeFormat("en-US", {
   day: "numeric",
 });
 
+export const EARLIEST_LEDGER_DATE = "2026-08-01";
+
 function calendarDate(year: number, month: number, day: number): Date {
   const date = new Date(0);
   date.setHours(12, 0, 0, 0);

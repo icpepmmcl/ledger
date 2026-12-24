@@ -1,12 +1,12 @@
 import { addAccountWallet, availableAccountPositions, createAccount, escapeHtml, visibleAccountPositions, ZERO_BALANCE_ERROR, type Wallet } from "./accounts";
 import type { Catalog } from "./catalog";
-import { LedgerRequestError, type LedgerAction, type LedgerSnapshot, type SupabaseLedger } from "./ledger-api";
+import { LedgerRequestError, type Ledger, type LedgerAction, type LedgerSnapshot } from "./ledger-api";
 import { LedgerSync } from "./ledger-sync";
 import { prefersReducedMotion, tabular } from "./loading";
 import { dismissToast, showToast } from "./notifications";
 import { asset, GRADIENT_URL, renderSocialLinks } from "./shared-ui";
-import { firstAvailableMonth, formatDateLabel, ledgerToday, millisecondsUntilLedgerTomorrow, monthDates, monthIndex, monthLabel, rangeDates, transactionDateBounds } from "./transaction-calendar";
-import { formatTransactionAmount, renderTransactionHistory, type Transaction } from "./transaction-history";
+import { EARLIEST_LEDGER_DATE, firstAvailableMonth, formatDateLabel, ledgerToday, millisecondsUntilLedgerTomorrow, monthDates, monthIndex, monthLabel, rangeDates, transactionDateBounds } from "./transaction-calendar";
+import { formatTransactionAmount, renderTransactionHistory, renderTransactionVoid, type Transaction } from "./transaction-history";
 import { createPickerPopup, renderTransactionPicker, setupTransactionPicker } from "./transaction-picker";
 import { matchesTransactionSearch, matchingSearchMonths } from "./transaction-search";
 import { createTransaction, editTransaction, expenseTransactionWallets, transactionCategories, transactionWallets } from "./transactions";
@@ -36,6 +36,7 @@ export class Dashboard {
   private transactions: Transaction[] = [];
   private cleanupDashboard: (() => void) | null = null;
   private canWrite = false;
+  private voidEnabled = false;
   private active = false;
   private saving = false;
   private sync: LedgerSync<LedgerSnapshot> | null = null;
@@ -48,8 +49,9 @@ export class Dashboard {
     private readonly root: HTMLDivElement,
     private readonly onSignOut: () => Promise<void>,
     private readonly catalog: Catalog,
-    private readonly ledger: SupabaseLedger,
+    private readonly ledger: Ledger,
     snapshot: LedgerSnapshot,
+    private readonly mockMode = false,
   ) {
     this.setSnapshot(snapshot);
   }
@@ -58,6 +60,7 @@ export class Dashboard {
     this.wallets = snapshot.wallets;
     this.transactions = snapshot.transactions;
     this.canWrite = snapshot.canWrite;
+    this.voidEnabled = snapshot.voidEnabled;
   }
 
   private async save(action: LedgerAction, payload: Record<string, unknown>, form: HTMLFormElement, modal: HTMLDialogElement): Promise<boolean> {
@@ -134,7 +137,7 @@ export class Dashboard {
       )),
       (snapshot) => {
         if (JSON.stringify(snapshot) === JSON.stringify({
-          canWrite: this.canWrite, wallets: this.wallets, transactions: this.transactions,
+          canWrite: this.canWrite, voidEnabled: this.voidEnabled, wallets: this.wallets, transactions: this.transactions,
         })) return;
         const viewState = this.captureViewState?.();
         this.setSnapshot(snapshot);
@@ -203,15 +206,17 @@ export class Dashboard {
       : currentMonth);
     let todayKey = monthDates(currentMonth, today)[0];
     const transactionDates = Object.keys(transactionsByDate);
-    const dateBounds = transactionDateBounds(transactionDates);
-    const dateBoundsAttributes = dateBounds ? `min="${escapeHtml(dateBounds.min)}" max="${escapeHtml(dateBounds.max)}"` : "";
+    const recordedBounds = transactionDateBounds(transactionDates.filter((date) => date >= EARLIEST_LEDGER_DATE && date <= todayKey));
+    const dateBounds = recordedBounds ?? { min: EARLIEST_LEDGER_DATE, max: todayKey };
+    const dateBoundsAttributes = `min="${escapeHtml(dateBounds.min)}" max="${escapeHtml(dateBounds.max)}"`;
 
     this.root.innerHTML = `
       <div class="dashboard${this.canWrite ? "" : " dashboard--readonly"}">
+        ${this.mockMode ? '<div class="mock-banner" role="status">Mock ledger &mdash; changes are temporary. The official database is not connected.</div>' : ""}
         <nav class="top-nav">
           <img class="top-nav__logo" src="${asset("assets/logo_cut_red.png")}" alt="ICpEP-MMCL" />
           ${renderSocialLinks("top-nav__social")}
-          <button class="button button--primary" type="button" id="logout-btn">Log out</button>
+          <button class="button button--primary" type="button" id="logout-btn">${this.mockMode ? "Reset mock" : "Log out"}</button>
         </nav>
         <div class="grand-total-card">
           <div class="gradient-bg">
@@ -359,7 +364,7 @@ export class Dashboard {
               <label for="edit-amount">New total</label>
               <div class="amount-input">
                 <span aria-hidden="true">₱</span>
-                <input id="edit-amount" type="number" inputmode="decimal" min="0" step="0.01" aria-label="New total in PHP" aria-describedby="edit-amount-hint" required />
+                <input id="edit-amount" type="number" inputmode="decimal" min="0.01" step="0.01" aria-label="New total in PHP" aria-describedby="edit-amount-hint" required />
               </div>
               <span class="account-form__hint" id="edit-amount-hint">Enter the new total, not the change.</span>
             </div>
@@ -369,6 +374,43 @@ export class Dashboard {
             </div>
             <p class="account-form__error" role="alert" hidden></p>
             <button class="button button--primary" type="submit">Save edit</button>
+          </form>
+        </dialog>
+        <dialog class="edit-modal" id="transaction-actions-modal" aria-labelledby="transaction-actions-title">
+          <div class="edit-modal__header">
+            <h2 id="transaction-actions-title">Transaction actions</h2>
+            <button class="edit-modal__close" type="button" aria-label="Close transaction actions">×</button>
+          </div>
+          <div class="transaction-actions">
+            <button class="transaction-actions__option" type="button" id="action-edit">
+              <span><strong>Edit transaction</strong><small>Correct the amount and add a reason</small></span><span aria-hidden="true">›</span>
+            </button>
+            <button class="transaction-actions__option transaction-actions__option--void" type="button" id="action-void">
+              <span><strong>Void transaction</strong><small>Mark an entry as recorded by mistake</small></span><span aria-hidden="true">›</span>
+            </button>
+          </div>
+        </dialog>
+        <dialog class="edit-modal" id="void-modal" aria-labelledby="void-modal-title">
+          <div class="edit-modal__header">
+            <h2 id="void-modal-title">Void transaction</h2>
+            <button class="edit-modal__close" type="button" aria-label="Close void dialog">×</button>
+          </div>
+          <form class="account-form" id="void-form">
+            <div class="account-form__field">
+              <label for="void-amount">Current total</label>
+              <div class="amount-input">
+                <span aria-hidden="true">₱</span>
+                <input id="void-amount" type="number" aria-label="Current total in PHP" readonly />
+              </div>
+              <span class="account-form__hint">Voiding removes the transaction's effect on balances while preserving its history.</span>
+            </div>
+            <div class="account-form__field">
+              <label for="void-reason">Reason</label>
+              <input id="void-reason" type="text" placeholder="e.g. Entered by mistake" required />
+            </div>
+            <p class="account-form__hint">${this.voidEnabled ? "This cannot be undone. Genuine refunds should be recorded separately." : "Voiding is unavailable until the database is updated."}</p>
+            <p class="account-form__error" role="alert" hidden></p>
+            <button class="button button--primary" type="submit" ${this.voidEnabled ? "" : "disabled"}>Void transaction</button>
           </form>
         </dialog>
         <dialog class="edit-modal" id="account-modal" aria-labelledby="account-modal-title">
@@ -412,7 +454,7 @@ export class Dashboard {
             </fieldset>
             <div class="account-form__field">
               <label for="account-opening-date">Opening balance date</label>
-              <input id="account-opening-date" type="date" max="${todayKey}" required />
+              <input id="account-opening-date" type="date" min="${EARLIEST_LEDGER_DATE}" max="${todayKey}" required />
               <span class="account-form__hint">Applies to all initial amounts above.</span>
             </div>
             <p class="account-form__hint">${this.catalog.positions.length === 0 ? "No active officer positions are configured." : availablePositions.length === 0 ? "All positions have non-zero balances." : ""}</p>
@@ -449,7 +491,7 @@ export class Dashboard {
             </div>
             <div class="account-form__field">
               <label for="manage-wallet-opening-date">Opening balance date</label>
-              <input id="manage-wallet-opening-date" type="date" max="${todayKey}" required />
+              <input id="manage-wallet-opening-date" type="date" min="${EARLIEST_LEDGER_DATE}" max="${todayKey}" required />
               <span class="account-form__hint">An initial transaction is recorded only for a nonzero amount.</span>
             </div>
             <p class="account-form__error" role="alert" hidden></p>
@@ -483,7 +525,7 @@ export class Dashboard {
               </div>
               <div class="account-form__field">
                 <label for="transaction-date">Date</label>
-                <input id="transaction-date" type="date" max="${todayKey}" required />
+                <input id="transaction-date" type="date" min="${EARLIEST_LEDGER_DATE}" max="${todayKey}" required />
               </div>
               <div class="account-form__field" id="transaction-category-field">
                 <label for="transaction-category">Category</label>
@@ -522,7 +564,7 @@ export class Dashboard {
         const txs = transactionsByDate[date] ?? [];
         const title = `<span class="tx-date-heading">${date === todayKey ? '<span class="tx-date-today">Today</span>' : ""}<span class="tx-date-title">${formatDateLabel(date)}</span></span>`;
         if (txs.length === 0) {
-          if (!this.canWrite) {
+          if (!this.canWrite || date < EARLIEST_LEDGER_DATE) {
             return `<div class="tx-date-section" data-date="${date}"><div class="tx-date-header">${title}<span class="tx-date-line"></span></div></div>`;
           }
           return `
@@ -547,23 +589,24 @@ export class Dashboard {
                 <div class="tx-date-content">
                   ${txs.slice().reverse().map(
                     (t) => `
-                    <div class="tx-item-shell">
+                    <div class="tx-item-shell${t.void ? " tx-item-shell--voided" : ""}">
+                      ${this.canWrite && !t.void ? `
                       <span class="tx-item__hover-zone" aria-hidden="true"></span>
-                      <button
-                        class="tx-item__swipe-action"
-                        type="button"
-                        aria-label="Add edit history for ${escapeHtml(t.description)}"
-                      >Edit</button>
-                      <div class="tx-item" role="group" aria-label="${escapeHtml(t.description)}${this.canWrite ? ". Drag left to add edit history" : ""}" data-transaction-id="${escapeHtml(t.id)}" data-type="${t.type}" data-positions="${[[t.walletId, t.wallet], [t.fromWalletId, t.fromWallet], [t.toWalletId, t.toWallet]]
+                      <div class="tx-item__swipe-actions">
+                        <button class="tx-item__swipe-action" type="button" data-action="edit" aria-label="Edit ${escapeHtml(t.description)}">Edit</button>
+                        <button class="tx-item__swipe-action" type="button" data-action="void" aria-label="Void ${escapeHtml(t.description)}">Void</button>
+                      </div>` : ""}
+                      <div class="tx-item" role="group" aria-label="${escapeHtml(t.description)}${t.void ? ". Voided" : this.canWrite ? ". Drag left for transaction actions" : ""}" data-transaction-id="${escapeHtml(t.id)}" data-type="${t.type}" data-positions="${[[t.walletId, t.wallet], [t.fromWalletId, t.fromWallet], [t.toWalletId, t.toWallet]]
                         .filter(([id, name]) => id || name)
                         .map(([id, name]) => this.wallets.find((w) => id ? w.id === id : w.name === name)?.position ?? "")
                         .filter(Boolean)
                         .filter((position, index, all) => all.indexOf(position) === index)
                         .map(escapeHtml)
                         .join("|")}">
-                        <span class="tx-item__drag-hint" aria-hidden="true">
+                        ${this.canWrite && !t.void ? `<span class="tx-item__drag-hint" aria-hidden="true">
                           <svg viewBox="0 0 16 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 4v16M11 4v16"/></svg>
-                        </span>
+                        </span>` : ""}
+                        ${t.void ? '<strong class="tx-item__void-label">Voided</strong>' : ""}
                         <div class="tx-item__top">
                           <div class="tx-item__main">
                             ${t.category && t.category.toLocaleLowerCase() !== "initial balance" ? `<span class="tx-item__category">${escapeHtml(t.category)}</span>` : ""}
@@ -577,6 +620,7 @@ export class Dashboard {
                               : `${t.type === "income" ? "to" : "from"} ${escapeHtml(t.wallet ?? "")}`}</p>
                           </div>
                         </div>
+                        ${renderTransactionVoid(t)}
                         <div class="tx-item__history">
                           ${renderTransactionHistory(t)}
                         </div>
@@ -1151,7 +1195,7 @@ export class Dashboard {
       transactionDestination.setValue("");
       syncTransferWallets();
       closeCategories();
-      transactionDate.value = date;
+      transactionDate.value = date >= EARLIEST_LEDGER_DATE && date <= todayKey ? date : todayKey;
       updateTransactionType();
       setTransactionStep(1, false);
       transactionModal.showModal();
@@ -1225,7 +1269,7 @@ export class Dashboard {
         setMenuOpen(false);
         if (action.dataset.action === "account") {
           accountForm.reset();
-          accountOpeningDate.value = date;
+          accountOpeningDate.value = date >= EARLIEST_LEDGER_DATE && date <= todayKey ? date : todayKey;
           accountWallets.querySelectorAll<HTMLElement>("[data-wallet-type]:not([data-wallet-type='Cash'])").forEach((row) => row.remove());
           addWallet.disabled = false;
           closeWalletPicker();
@@ -1532,9 +1576,7 @@ const toggleType = (filter: string): void => {
     const updateDateRange = (input: HTMLInputElement, isFrom: boolean): void => {
       if (!input.validity.valid) {
         input.value = isFrom ? acceptedDateFrom : acceptedDateTo;
-        showToast(dateBounds
-          ? `Choose a date between ${formatDateLabel(dateBounds.min)} and ${formatDateLabel(dateBounds.max)}.`
-          : "Enter a valid date.", "error");
+        showToast(`Choose a date between ${formatDateLabel(dateBounds.min)} and ${formatDateLabel(dateBounds.max)}.`, "error");
         return;
       }
       if (isFrom) acceptedDateFrom = input.value;
@@ -1601,10 +1643,18 @@ const toggleType = (filter: string): void => {
     const editAmount = this.root.querySelector<HTMLInputElement>("#edit-amount")!;
     const editReason = this.root.querySelector<HTMLInputElement>("#edit-reason")!;
     const editError = editForm.querySelector<HTMLElement>(".account-form__error")!;
+    const actionsModal = this.root.querySelector<HTMLDialogElement>("#transaction-actions-modal")!;
+    const voidModal = this.root.querySelector<HTMLDialogElement>("#void-modal")!;
+    const voidForm = this.root.querySelector<HTMLFormElement>("#void-form")!;
+    const voidAmount = this.root.querySelector<HTMLInputElement>("#void-amount")!;
+    const voidReason = this.root.querySelector<HTMLInputElement>("#void-reason")!;
+    const voidError = voidForm.querySelector<HTMLElement>(".account-form__error")!;
+    let actionCard: HTMLElement | null = null;
     let editingTransactionId = "";
+    let voidingTransaction: Transaction | null = null;
     const openEditModal = (card: HTMLElement): void => {
       const transaction = this.transactions.find((item) => item.id === card.dataset.transactionId);
-      if (!transaction) {
+      if (!transaction || transaction.void) {
         showToast("The transaction could not be found.", "error");
         return;
       }
@@ -1616,6 +1666,61 @@ const toggleType = (filter: string): void => {
       editModal.showModal();
       if (!window.matchMedia("(pointer: coarse)").matches) editAmount.focus();
     };
+    const openVoidModal = (card: HTMLElement): void => {
+      const transaction = this.transactions.find((item) => item.id === card.dataset.transactionId);
+      if (!transaction || transaction.void) {
+        showToast("The transaction could not be found.", "error");
+        return;
+      }
+      voidForm.reset();
+      voidingTransaction = transaction;
+      voidError.hidden = true;
+      voidAmount.value = String(transaction.amount);
+      this.root.querySelector<HTMLElement>("#void-modal-title")!.textContent = `Void ${transaction.description}`;
+      voidModal.showModal();
+      if (!window.matchMedia("(pointer: coarse)").matches) voidReason.focus();
+    };
+    actionsModal.querySelector<HTMLButtonElement>(".edit-modal__close")!.addEventListener("click", () => actionsModal.close());
+    actionsModal.addEventListener("click", (event) => {
+      if (event.target === actionsModal) actionsModal.close();
+    });
+    this.root.querySelector<HTMLButtonElement>("#action-edit")!.addEventListener("click", () => {
+      actionsModal.close();
+      if (actionCard) openEditModal(actionCard);
+    });
+    this.root.querySelector<HTMLButtonElement>("#action-void")!.addEventListener("click", () => {
+      actionsModal.close();
+      if (actionCard) openVoidModal(actionCard);
+    });
+    voidModal.querySelector<HTMLButtonElement>(".edit-modal__close")!.addEventListener("click", () => voidModal.close());
+    voidModal.addEventListener("click", (event) => {
+      if (event.target === voidModal && !this.saving) voidModal.close();
+    });
+    voidForm.addEventListener("input", () => { voidError.hidden = true; });
+    voidForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!this.voidEnabled || !voidingTransaction) {
+        voidError.textContent = "Voiding is unavailable. Refresh the ledger and try again.";
+        voidError.hidden = false;
+        return;
+      }
+      const reason = voidReason.value.trim();
+      if (!reason) {
+        voidError.textContent = "Enter a reason for the void.";
+        voidError.hidden = false;
+        return;
+      }
+      const transaction = voidingTransaction;
+      if (!await this.save("void_transaction", {
+        transactionId: transaction.id, reason, expectedAmount: transaction.amount,
+        expectedEditCount: transaction.editHistory.length,
+      }, voidForm, voidModal)) return;
+      voidModal.close();
+      this.cleanupDashboard?.();
+      this.cleanupDashboard = null;
+      this.renderDashboard(transaction.date);
+      showToast("Transaction voided.", "info");
+    });
     editModal.querySelector<HTMLButtonElement>(".edit-modal__close")!.addEventListener("click", () => editModal.close());
     editModal.addEventListener("click", (event) => {
       if (event.target === editModal && !this.saving) {
@@ -1710,13 +1815,16 @@ const toggleType = (filter: string): void => {
       list.querySelectorAll<HTMLElement>(".tx-item-shell").forEach((shell) => {
         if (!this.canWrite) return;
         const card = shell.querySelector<HTMLElement>(".tx-item");
-        const action = shell.querySelector<HTMLButtonElement>(".tx-item__swipe-action");
+        if (card && transactionsById.get(card.dataset.transactionId ?? "")?.void) return;
+        const editAction = shell.querySelector<HTMLButtonElement>('.tx-item__swipe-action[data-action="edit"]');
+        const voidAction = shell.querySelector<HTMLButtonElement>('.tx-item__swipe-action[data-action="void"]');
         const hoverZone = shell.querySelector<HTMLElement>(".tx-item__hover-zone");
-        if (!card || !action) {
+        if (!card || !editAction || !voidAction) {
           throw new Error("The transaction drag action is incomplete.");
         }
 
-        action.addEventListener("click", () => openEditModal(card));
+        editAction.addEventListener("click", () => openEditModal(card));
+        voidAction.addEventListener("click", () => openVoidModal(card));
         hoverZone?.addEventListener("mouseenter", () => {
           shell.classList.add("is-laptop-hover");
         });
@@ -1772,7 +1880,9 @@ const toggleType = (filter: string): void => {
             return;
           }
 
-          openEditModal(card);
+          actionCard = card;
+          this.root.querySelector<HTMLElement>("#transaction-actions-title")!.textContent = `Actions for ${transactionsById.get(card.dataset.transactionId ?? "")?.description ?? "transaction"}`;
+          actionsModal.showModal();
         });
 
         card.addEventListener("pointercancel", resetSwipe);
@@ -1805,6 +1915,20 @@ const toggleType = (filter: string): void => {
         }
       }
     });
+    const renderMonthKeepingPagination = (): void => {
+      const top = pagination.getBoundingClientRect().top;
+      initializeMonth();
+      const delta = pagination.getBoundingClientRect().top - top;
+      const transactionsScroller = pagination.closest<HTMLElement>(".transactions")!;
+      const dashboardScroller = pagination.closest<HTMLElement>(".dashboard")!;
+      if (transactionsScroller.scrollHeight > transactionsScroller.clientHeight) {
+        transactionsScroller.scrollTop += delta;
+      } else if (dashboardScroller.scrollHeight > dashboardScroller.clientHeight) {
+        dashboardScroller.scrollTop += delta;
+      } else {
+        window.scrollBy(0, delta);
+      }
+    };
     previousMonth.addEventListener("click", () => {
       if (activeSearch && !dateFrom?.value && !dateTo?.value) {
         const target = searchMonthsFor(activeSearch)
@@ -1812,13 +1936,13 @@ const toggleType = (filter: string): void => {
           .at(-1);
         if (target !== undefined) {
           selectedMonth = target;
-          initializeMonth();
+          renderMonthKeepingPagination();
         }
         return;
       }
       if (selectedMonth > firstAvailableMonth(today, transactionDates)) {
         selectedMonth -= 1;
-        initializeMonth();
+        renderMonthKeepingPagination();
       }
     });
     nextMonth.addEventListener("click", () => {
@@ -1827,13 +1951,13 @@ const toggleType = (filter: string): void => {
           .find((month) => month > selectedMonth);
         if (target !== undefined) {
           selectedMonth = target;
-          initializeMonth();
+          renderMonthKeepingPagination();
         }
         return;
       }
       if (selectedMonth < currentMonth) {
         selectedMonth += 1;
-        initializeMonth();
+        renderMonthKeepingPagination();
       }
     });
     let dayTimer: number;

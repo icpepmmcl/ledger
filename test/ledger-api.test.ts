@@ -42,6 +42,42 @@ test("rejects malformed or inconsistent ledger responses", () => {
   assert.throws(() => parseLedgerSnapshot({ ...response, transactions: [...response.transactions, response.transactions[0]] }), /duplicate transactions/);
 });
 
+test("parses void metadata and requires explicit backend support", () => {
+  assert.equal(parseLedgerSnapshot(response).voidEnabled, false);
+  const entry = {
+    reason: "Duplicate", createdBy: "editor", createdByPosition: "Auditor", createdAt: "2026-12-24T00:00:00Z",
+  };
+  const snapshot = parseLedgerSnapshot({
+    ...response, voidEnabled: true, transactions: [{ ...response.transactions[0], void: entry }],
+  });
+  assert.equal(snapshot.voidEnabled, true);
+  assert.deepEqual(snapshot.transactions[0].void, entry);
+  assert.throws(() => parseLedgerSnapshot({ ...response, voidEnabled: "yes" }), /void capability/);
+  assert.throws(() => parseLedgerSnapshot({
+    ...response, voidEnabled: true, transactions: [{ ...response.transactions[0], void: { ...entry, createdAt: "bad" } }],
+  }), /void timestamp/);
+  assert.throws(() => parseLedgerSnapshot({
+    ...response, voidEnabled: true, transactions: [{ ...response.transactions[0], void: { reason: "Missing actor" } }],
+  }), /invalid text/);
+});
+
+test("sends a void request with its concurrency guards", async () => {
+  let submitted: Record<string, unknown> | undefined;
+  const client = createClient("https://example.supabase.co", "public-key", {
+    global: { fetch: async (_input, init) => {
+      submitted = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ ...response, voidEnabled: true }), { status: 200 });
+    } },
+  });
+  await new SupabaseLedger(client).apply("request", "void_transaction", {
+    transactionId: "transaction", reason: "Duplicate", expectedAmount: 10, expectedEditCount: 1,
+  });
+  assert.deepEqual(submitted, {
+    p_request_id: "request", p_action: "void_transaction",
+    p_payload: { transactionId: "transaction", reason: "Duplicate", expectedAmount: 10, expectedEditCount: 1 },
+  });
+});
+
 test("surfaces database validation errors without treating them as successful writes", async () => {
   const client = createClient("https://example.supabase.co", "public-key", {
     global: {

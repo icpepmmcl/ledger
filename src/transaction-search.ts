@@ -19,6 +19,7 @@ export function matchesTransactionSearch(transaction: Transaction, rawTerm: stri
     formatDateLabel(transaction.date),
     transaction.description,
     transaction.createdByPosition ? `Recorded by ${transaction.createdByPosition}` : "",
+    transaction.void ? `Voided ${transaction.void.reason} ${transaction.void.createdByPosition} ${transaction.void.createdBy} ${new Date(transaction.void.createdAt).toLocaleString()}` : "",
     transaction.category?.toLocaleLowerCase() === "initial balance" ? "" : transaction.category,
     formatTransactionAmount(transaction.type, transaction.amount),
     transaction.type === "transfer"

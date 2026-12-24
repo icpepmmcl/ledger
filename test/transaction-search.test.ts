@@ -51,6 +51,16 @@ test("matches category, wallet, and edit history text", () => {
   assert.equal(matchesTransactionSearch(transactions[0], "Initial amount"), true);
 });
 
+test("finds voided transactions by their status, reason, and officer", () => {
+  const voided: Transaction = {
+    ...transactions[0], void: {
+      reason: "Duplicate entry", createdBy: "user-1", createdByPosition: "Auditor", createdAt: "2026-12-24T00:00:00Z",
+    },
+  };
+  assert.equal(matchesTransactionSearch(voided, "voided"), true);
+  assert.equal(matchesTransactionSearch(voided, "duplicate entry"), true);
+  assert.equal(matchesTransactionSearch(voided, "auditor"), true);
+});
 test("includes zero-balance account history when all visible accounts are selected", () => {
   const withHidden = wallets.map((wallet) => wallet.position === "Treasurer" ? { ...wallet, balance: 0 } : wallet);
   assert.deepEqual(matchingSearchMonths(transactions, withHidden, ["Auditor"], new Set(["Auditor"]), new Set(), "member dues", today), [september]);

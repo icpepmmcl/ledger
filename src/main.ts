@@ -1,7 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
 import { renderSignInGate } from "./auth-views";
 import { LedgerApp } from "./ledger-app";
+import { Dashboard } from "./dashboard";
 import { startSite } from "./loading";
+import { isMockEnvironment, MockLedger, mockCatalog } from "./mock-ledger";
 import { readSupabaseConfig } from "./supabase-config";
 import "./styles.css";
 
@@ -12,16 +14,24 @@ if (!app) {
 
 document.documentElement.dataset.theme = "light";
 
-const supabaseConfig = readSupabaseConfig(
-  import.meta.env.VITE_SUPABASE_URL,
-  import.meta.env.VITE_SUPABASE_ANON_KEY,
-);
-
 async function initApp(): Promise<void> {
   if (!app) {
     throw new Error("The app container is missing.");
   }
 
+  if (isMockEnvironment(import.meta.env.DEV, location.hostname)) {
+    const ledger = new MockLedger();
+    const dashboard = new Dashboard(app, async () => {
+      if (window.confirm("Reset the mock ledger? All temporary changes will be lost.")) location.reload();
+    }, mockCatalog, ledger, await ledger.load(), true);
+    dashboard.render();
+    return;
+  }
+
+  const supabaseConfig = readSupabaseConfig(
+    import.meta.env.VITE_SUPABASE_URL,
+    import.meta.env.VITE_SUPABASE_ANON_KEY,
+  );
   if (!supabaseConfig) {
     renderSignInGate(
       app,
