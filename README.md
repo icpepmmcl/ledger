@@ -1,137 +1,149 @@
 # ICpEP-MMCL Ledger
 
-A financial ledger prototype for ICpEP-MMCL officers. It provides officer sign-in and a dashboard for managing accounts and transactions.
+A financial ledger for ICpEP-MMCL officers, built with TypeScript, Vite, and Supabase. It tracks accounts, wallet balances, transactions, and receipts.
 
-## Development phases
+## Features
 
-### Phase 1: Core ledger (current)
+- Record income, expenses, and transfers across position accounts and wallets.
+- View transaction history, search and filter records, and copy a transaction ID.
+- Correct amounts or void mistakes with a reason and an audit trail.
+- Upload and view Google Drive receipts; replacements retain the previous version.
+- Keep open dashboards updated through Supabase Realtime.
 
-- Officer sign-in and a detailed ledger for signed-in officers. Only officers assigned as editors by an administrator can make changes.
-- Position accounts with Cash and other configured wallet types, opening balances, and selectable opening dates.
-- Wallet balances by account and a grand total, derived from recorded transactions.
-- Income, expenses, and transfers with dates and descriptions; income and expenses also have categories.
-- Positive transaction amount corrections and voids with reasons, audit history, and recorded officer attribution, when supported by the configured backend.
-- Transaction search and filters by account, type, and date, plus month navigation and date ranges.
-- Supabase persistence and server-side validation, including protection against negative historical balances.
-- Database access rules (Row Level Security) and authorized server functions to protect ledger data.
-- Realtime updates between open dashboards, with refreshes deferred while a form or menu is open.
+All signed-in officers can view the detailed ledger and receipts. Only authorized editors can make changes. The public ledger, collections, and reports are planned, not yet available.
 
-### Phase 2: Collections and proof
+## Getting started
 
-- Receipt uploads to Google Drive, available with the detailed ledger once the receipt backend is configured.
-- Planned: collections that build on the existing transaction types, a public ledger, and reports.
+Requires Node.js 22.12 or newer.
 
-## Run locally
+```powershell
+npm install
+npm run dev
+```
 
-1. Install Node.js 22.12 or newer.
-2. In a terminal, open the repository folder and install dependencies:
+Open the address printed in the terminal. The development server always uses an **in-memory mock ledger**, even when accessed from another device. Sign in with any username and password; do not use real credentials. Mock changes and files are lost on reload and never reach Supabase or Google Drive. A production build served on localhost also uses the mock.
 
-   ```powershell
-   npm install
-   ```
+```powershell
+npm test       # Run tests
+npm run build  # Type-check and build
+```
 
-3. Start the development server:
+Mock testing does not verify the real database, permissions, Drive integration, or realtime behavior.
 
-   ```powershell
-   npm run dev
-   ```
+## Using the ledger
 
-4. Open the local address printed in the terminal. Development and localhost show the public page and a mock sign-in; enter any username and password (never real credentials) to access the in-memory mock ledger. No Supabase connection is made. Logging out returns to sign-in; mock changes remain until the page is reloaded.
+- Create an account with at least one nonzero opening balance. Use its menu to add wallets; `Cash` must be available.
+- Use the action menu to record income, expenses, or transfers. Balances are derived from transactions, and the backend rejects changes that would make a historical balance negative.
+- Edit an amount with a reason. To correct a mistaken entry, use **Void** and provide a reason. Voids retain history, remove the balance effect, and cannot be undone. Record actual refunds as separate transactions.
+- To add or replace a receipt, open **Edit** and select **Receipt**. Replacements require a reason. Use **View receipt** on the card or in its history.
+- Use the copy icon before **Recorded by** to copy a transaction's ID. Production IDs are UUIDs; mock IDs are for testing only.
 
-The mock exercises the app's basic workflows but does not replace testing database functions, authorization, or realtime behavior against a separate Supabase project. Vite development always uses mock data, even when accessed from another device. A production build served on localhost also uses mock data.
+New receipts accept JPEG, PNG, or WebP files up to 10 MB. PDF uploads are temporarily unavailable; existing PDFs remain viewable. New uploads use the transaction ID as their filename, with an extension matching the file type. Replacements can share a filename; their retained versions are separate files. Files are served through the signed-in ledger, without public Drive sharing.
 
-## Setup
+Dates use the Asia/Manila timezone. New entries are limited to August 1, 2026 through today; older existing records remain visible through month navigation.
 
-For a deployed production site, you need access to a Supabase project and a provisioned officer account. Copy `.env.example` to `.env`, set the variables below, and restart the server or rebuild after changing them. Local mock mode does not require these settings.
+## Production setup
 
-- Enable email/password sign-in in Supabase Auth. The app has no sign-up form; disable public sign-ups and anonymous sign-ins in Supabase, and create officer users as an administrator.
-- The app trims and lowercases the entered username, then appends `.invalid` to form the email sent to Supabase Auth. Create and confirm the user with that resulting email and a password. This synthetic address cannot receive confirmation or password-reset emails.
-- The project must provide active officer positions and wallet types. The signed-in role needs permission to read them under the database's access policies. An active wallet named `Cash` is required.
-- The base database schema is not included in this repository and must be provisioned separately. Before deploying, an administrator must set up the ledger backend, including the snapshot and mutation functions used by the app, and configure its access policies.
-- An administrator manages officer assignments in the database. A missing assignment must not prevent a signed-in officer from reading the detailed ledger; it must not grant editing access.
-- The receipt authorization migration limits edits to active Treasurer, Treasurer Secretariat, and Auditor assignments. Update the shared authorization function in that migration if the approved positions change.
-- Configure a private Supabase Realtime Broadcast channel named `ledger-updates`, with a `changed` event emitted after successful ledger writes. Allow authenticated officers to receive this channel through Realtime authorization. The event must not contain ledger data; the app reloads the protected snapshot. The database trigger and policy are managed separately from this repository.
+The database schema, Supabase functions, policies, and migrations are managed separately in Supabase; they are not included in this repository. Back up the database and test changes against a separate project before applying them to production.
 
-Set these variable names in `.env`:
+### Supabase
 
-| Variable | Value |
+1. Enable email/password authentication. Disable public sign-ups and anonymous sign-ins; an administrator provisions officers.
+2. The app trims and lowercases each username and appends `.invalid` to form its Supabase Auth email. Create and confirm that email and password in Supabase. These synthetic addresses cannot receive confirmation or password-reset emails.
+3. Provision the ledger schema, snapshot and mutation functions, row-level security, active officer positions, and wallet types. Keep an active wallet type named `Cash`.
+4. Configure read access for signed-in officers and editor authorization for approved roles. The separately managed receipt authorization currently uses active Treasurer, Treasurer Secretariat, and Auditor assignments. A missing assignment must not grant editing access or prevent ledger read access.
+5. Configure a private Realtime Broadcast channel named `ledger-updates`. Successful writes emit a `changed` event without ledger data; authenticated officers must be allowed to receive it. The app then reloads its protected snapshot.
+
+Copy `.env.example` to `.env` for a production build:
+
+| Variable | Description |
 | --- | --- |
 | `VITE_SUPABASE_URL` | Supabase project URL |
 | `VITE_SUPABASE_ANON_KEY` | Supabase public publishable or anon key |
 
-The browser can see these values. Never put a Supabase secret or `service_role` key in the frontend or this repository.
+These values are visible in the browser. Never put a Supabase secret or `service_role` key in a `VITE_` variable or commit credentials.
 
-### Receipt backend
+### Google Drive receipts
 
-The receipt database changes and Edge Function are managed separately in Supabase and are not included in this repository. Back up the database and test changes on a separate Supabase project and Drive folder before applying them to production. Review changes against the actual installed functions, including `ledger_snapshot`.
+Officers sign in through Supabase. The separately configured Google account belongs to the organization and is used by the receipt service to access Drive; officers do not sign in with Google.
 
-1. In the organization account's My Drive, create a Ledger folder. Note its folder ID from the Drive URL. The service creates `Receipts/<year>/<month>` inside it using the transaction date.
-2. In Google Cloud, enable the Drive API, configure the OAuth consent screen, and create a **Desktop app** OAuth client. The organization account must be allowed to authorize the app. Download the client JSON outside this repository.
-3. Authorize the organization account using the separately managed OAuth setup to obtain a refresh token. Keep it private; do not paste it in chat, commit it, or put it in a `VITE_` variable. The Google `drive` scope grants the connection broad access to that account's Drive; the service checks that receipt files are inside the configured Ledger folder. Restrict who can administer the Supabase project and these secrets. Review Google's OAuth publishing requirements: a token issued while an external app is in testing can expire.
-4. Configure Edge Function secrets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `GOOGLE_DRIVE_LEDGER_FOLDER_ID`, and `LEDGER_ALLOWED_ORIGIN` (for example `https://icpepmmcl.github.io`). Set them through the Supabase dashboard or a private, untracked secrets file. The function uses Supabase's provided `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY`; never expose the service-role key to the browser.
-5. Apply the separately managed editor authorization and receipt database changes to the matching backend. The editor authorization also affects existing ledger writes. Check access with an editor and a non-editor before rollout.
-6. Deploy the separately managed `ledger-receipts` Edge Function and keep JWT verification enabled. Deploy the application after the backend is ready. Test upload, replacement, history, file viewing, authorization, retries, and realtime updates using the separate project first.
+1. Create a Ledger folder in the organization's Google Drive and note its folder ID. The service creates `Receipts/<year>/<month>` inside it using the transaction date.
+2. Enable the Google Drive API, configure the OAuth consent screen, and create a **Desktop app** OAuth client. Keep its downloaded JSON outside this repository.
+3. Authorize the organization account through the separately managed OAuth setup to obtain a refresh token. The current integration uses the broad Google `drive` scope. Restrict access to the Google account, Supabase project, and secrets, and review Google's OAuth publishing and verification requirements. External apps in testing can receive expiring refresh tokens.
+4. Set Edge Function secrets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `GOOGLE_DRIVE_LEDGER_FOLDER_ID`, and `LEDGER_ALLOWED_ORIGIN` in Supabase. The function also uses Supabase-provided `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY`. Never expose these secrets to the frontend or commit them.
+5. Apply the separately managed editor authorization and receipt database changes, then deploy the `ledger-receipts` Edge Function with JWT verification enabled. Deploy the app after the backend is ready.
+6. Test upload, replacement, history, viewing, editor and non-editor access, retries, and realtime updates in a separate project and Drive folder before production.
 
-Uploads accept JPEG, PNG, WebP, or PDF files up to 10 MB. Viewing is served through the signed-in Ledger session; files do not need public sharing. Replacing a receipt requires a reason, records an edit, and keeps the earlier Drive file. History links retrieve the corresponding version.
+To enforce the temporary PDF upload pause, update and redeploy the separately managed Edge Function. After checking that the upload input is a `File`, reject `input.type === "application/pdf"` before processing or storing it. Keep PDF in the types allowed for viewing existing receipts. Deploying only the frontend does not prevent direct PDF uploads to an older function.
 
-Drive and PostgreSQL cannot commit together. A failed or interrupted save can leave an unlinked file in Drive; retry the same form unchanged, then inspect the transaction before trying a different file. Administrators should periodically reconcile unlinked files before deleting them.
+The service checks file signatures and size, but does not fully validate or scan file contents. A matching image signature does not guarantee a safe file.
 
-## How it works
+Drive and PostgreSQL cannot commit together. An interrupted save can leave an unlinked Drive file. Retry the same form unchanged, then inspect the transaction before selecting a different file. Administrators should reconcile unlinked files before deleting them.
 
-The app starts in `src/main.ts` and uses Supabase Auth for officer sign-in. After sign-in, it loads the catalogs and the detailed ledger from Supabase. The backend supplies the officer's editing permission, which controls whether write actions are shown.
+### Deploy
 
-The intended public ledger is readable without signing in and will also be available to officers. Receipts belong to the detailed ledger and are available only to signed-in officers. The public ledger has not been implemented.
+The GitHub Actions workflow runs tests and builds before deploying to GitHub Pages on a push to `main` or a manual run. Set Pages to use GitHub Actions and configure `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as repository Actions secrets. The app is built for the `/ledger/` path.
 
-Accounts, wallets, transactions, and edit history are stored in Supabase. Database functions authorize writes and apply each change atomically. Wallet balances are derived from transactions; a change is rejected if it would make a balance negative at any point in date and recorded order. Transactions and edits record the authenticated user and their officer position.
+## Administration
 
-Voiding is for entries recorded by mistake, not actual refunds. A void keeps the transaction and its edit history visible, records the reason and officer account, and removes its effect from balances. It cannot be edited or undone. The server rejects stale submissions and voids that would create a negative historical balance. Actual refunds are recorded as separate transactions.
+### Positions and wallet types
 
-A newly provisioned ledger cannot recover records held only in an earlier browser session. Preserve any temporary data before reloading or deploying. If a network failure leaves a save unconfirmed, retry the same form unchanged in the same session; after reloading, verify the ledger before entering it again.
+An authorized Supabase administrator can manage these catalogs in the project's Table Editor. Names must be trimmed, nonempty, unique ignoring case, and must not contain `|`. Keep `Cash` active. The app orders active entries by `sort_order`, then name; reload the dashboard to see catalog changes.
 
-Ledger dates use the Asia/Manila timezone. Month navigation reaches the earliest recorded transaction. Date inputs are limited to August 1, 2026 through today; existing older records remain visible through month navigation. Date-range filters are also limited to recorded dates within that interval and show only days with transactions.
+### Hard-delete a transaction
 
-The dashboard refreshes after a ledger-change notification and after reconnecting. Updates wait until an open form or menu is closed, so unsaved input is not discarded. If live updates disconnect or a refresh fails, the app shows a warning; failed refreshes are retried.
+Prefer **Void** for mistakes: it preserves the audit trail and validates historical balances. Hard deletion is an exceptional, manual operation that bypasses those protections.
 
-## Folder guide
+Before deleting, back up the database, copy the **live** transaction ID, inspect the target and current database dependencies, and test on a separate project. Deleting an opening balance can change wallet balances and invalidate later history. This example matches the inspected schema; review it against the current schema and triggers before running it in the Supabase SQL Editor.
 
-- `src/` - TypeScript app, dashboard, styles, and transaction logic.
-- `public/` - images, app icons, manifest, and service worker.
-- `test/` - tests for authentication helpers, catalogs, accounts, and transactions.
-- `.github/workflows/deploy.yml` - test, build, and GitHub Pages deployment workflow.
-- `.env.example` - required environment variable names.
-- `vite.config.ts` - Vite configuration, including the `/ledger/` base path.
+```sql
+do $$
+declare
+  target_id uuid := 'PASTE-TRANSACTION-UUID-HERE';
+begin
+  perform 1
+  from public.ledger_transactions
+  where id = target_id
+  for update;
 
-## Common tasks
+  if not found then
+    raise exception 'Transaction % not found', target_id;
+  end if;
 
-### Change a position or wallet type
+  delete from public.ledger_receipt_versions
+  where transaction_id = target_id;
 
-An authorized Supabase administrator can manage the lists in the project's Table Editor. The app shows active entries ordered by `sort_order`, then name. Keep `Cash` active. Names must be nonempty, trimmed, unique ignoring case, and must not contain `|`.
+  delete from public.ledger_transaction_receipts
+  where transaction_id = target_id;
 
-Catalog changes appear when the dashboard starts again. Reload to see updated positions or wallet types.
+  delete from public.ledger_transaction_edits
+  where transaction_id = target_id;
 
-### Use the ledger
+  delete from public.ledger_transactions
+  where id = target_id;
 
-Create an account with at least one nonzero starting wallet balance. Select the opening balance date for its initial amounts; it defaults to today or the date chosen in the transaction list. Use the account's three-dot menu to add wallets and choose their opening balance dates. A zero initial amount does not create an opening transaction. Use the action menu to add income, expenses, or transfers. To correct a transaction, open its edit action and enter a new total and a reason.
-
-Use **Void** on an incorrectly recorded transaction and enter a reason. The confirmation shows its current amount; the void cannot be undone. If the transaction changed while the form was open, close it, allow the ledger to refresh, and review it again before retrying.
-
-To add or replace a receipt, open a transaction's **Edit** action and select **Receipt**. Drop or browse for a file; replacements require a reason. Use **View receipt** on the card or a receipt history entry to download it. In mock mode files remain in memory.
-
-The app enables voiding only when the backend snapshot advertises support. Before rollout, back up the database, test the separately managed migration on a separate project, deploy the updated app, and have every officer close older tabs and reopen it before voids are used. Older app versions cannot correctly display voided records.
-
-### Test, build, and deploy
-
-```powershell
-npm test
-npm run build
+  raise notice 'Deleted transaction % and its receipt and edit history', target_id;
+end $$;
 ```
 
-The GitHub Actions workflow runs tests and builds before deploying to GitHub Pages on a push to `main` or a manual run. Set Pages to use GitHub Actions and configure the two environment variable names above as repository Actions secrets. The workflow builds for the `/ledger/` path.
+The statement rolls back if any deletion fails. It permanently removes the transaction and its database receipt and edit history. **It does not delete Drive files or related `ledger_requests` idempotency records.** Inspect those separately; do not blindly delete request records or Drive files.
 
-## Known limits and common problems
+## Troubleshooting
 
-- The public ledger is still in development; detailed records are intended only for signed-in officers.
-- If sign-in is unavailable, check the environment variables and restart the server. If sign-in fails, check the provisioned account and Supabase Auth settings.
-- If the ledger cannot load, check the connection, backend setup, catalog data, and database access policies. Select **Try again** after fixing the issue. If editing controls are missing for an authorized officer, check the editor assignment.
-- A position account is hidden when all its wallet balances are zero. Expenses and transfers cannot exceed the source wallet balance.
-- Catalog changes are not pushed into an already open dashboard session.
+- **Cannot sign in:** Check the production environment variables, provisioned account, and Supabase Auth settings. Rebuild after changing environment variables.
+- **Ledger does not load or edit controls are missing:** Check backend setup, connectivity, catalog data, access policies, and editor assignments.
+- **Receipt unavailable:** Check the receipt backend, Edge Function secrets, Google authorization, and Drive folder access.
+- **Save not confirmed:** Retry the same form unchanged in the same session. After reloading, inspect the ledger before entering it again.
+- **Updates delayed:** Refreshes wait while a form or menu is open to protect unsaved input. The app warns about disconnected or failed refreshes and retries failed refreshes.
+
+## Project structure
+
+- `src/` - app, styles, and ledger logic.
+- `public/` - assets, app manifest, and service worker.
+- `test/` - automated tests.
+- `.github/workflows/deploy.yml` - GitHub Pages deployment.
+- `.env.example` - frontend configuration names.
+
+## License
+
+[MIT](LICENSE)

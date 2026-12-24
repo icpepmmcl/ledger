@@ -18,42 +18,52 @@ test("receipt file signatures identify supported formats", () => {
 
 test("mock receipts preserve balances, track changes and retry idempotently", async () => {
   const ledger = new MockLedger();
-  const file = new File(["%PDF-first"], "receipt.pdf", { type: "application/pdf" });
+  const pngHeader = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const file = new File([pngHeader, "first"], "receipt.png", { type: "image/png" });
   const first = await ledger.setReceipt("receipt-1", "mock-income", { file });
   const transaction = first.transactions.find((entry) => entry.id === "mock-income")!;
   assert.equal(first.wallets[0].balance, 1000);
   assert.equal(transaction.hasReceipt, true);
   assert.equal(transaction.editHistory[0].description, "Receipt added");
   assert.equal(transaction.editHistory[0].kind, "receipt");
-  assert.equal((await ledger.getReceipt(transaction.id)).name, "receipt.pdf");
+  assert.equal((await ledger.getReceipt(transaction.id)).name, "mock-income.png");
   assert.equal((await ledger.setReceipt("receipt-1", transaction.id, { file })).transactions
     .find((entry) => entry.id === transaction.id)?.editHistory.length, 1);
   await assert.rejects(ledger.setReceipt("receipt-1", transaction.id, {
-    file: new File(["%PDF-other"], "receipt.pdf", { type: "application/pdf" }),
+    file: new File([pngHeader, "other"], "receipt.png", { type: "image/png" }),
   }), /already used/);
+  const replacement = new File([pngHeader, "replacement"], "replacement.png", { type: "image/png" });
   const second = await ledger.setReceipt("receipt-2", transaction.id, {
-    file: new File(["%PDF-replacement"], "replacement.pdf", { type: "application/pdf" }),
+    file: replacement,
     reason: "Wrong receipt",
   });
   assert.equal(second.transactions.find((entry) => entry.id === transaction.id)?.editHistory[1].description, "Receipt changed: Wrong receipt");
-  assert.equal(await (await ledger.getReceipt(transaction.id)).blob.text(), "%PDF-replacement");
+  assert.equal((await ledger.getReceipt(transaction.id)).name, "mock-income.png");
+  assert.deepEqual(await (await ledger.getReceipt(transaction.id)).blob.arrayBuffer(), await replacement.arrayBuffer());
   const firstVersion = transaction.editHistory[0].receiptVersionId!;
-  assert.equal(await (await ledger.getReceipt(transaction.id, firstVersion)).blob.text(), "%PDF-first");
+  assert.equal((await ledger.getReceipt(transaction.id, firstVersion)).name, "mock-income.png");
+  assert.deepEqual(await (await ledger.getReceipt(transaction.id, firstVersion)).blob.arrayBuffer(), await file.arrayBuffer());
   await assert.rejects(ledger.getReceipt("another-transaction", firstVersion), /not found/);
   await assert.rejects(ledger.setReceipt("no-reason", transaction.id, { file }), /reason/);
   await assert.rejects(ledger.setReceipt("bad-file", transaction.id, {
-    file: new File(["not a PDF"], "receipt.pdf", { type: "application/pdf" }),
+    file: new File(["not an image"], "receipt.png", { type: "image/png" }),
+  }), /does not match/);
+  await assert.rejects(ledger.setReceipt("pdf", transaction.id, {
+    file: new File(["%PDF-test"], "receipt.pdf", { type: "application/pdf" }),
+  }), /PDF uploads are temporarily unavailable/);
+  await assert.rejects(ledger.setReceipt("disguised-pdf", transaction.id, {
+    file: new File(["%PDF-test"], "receipt.png", { type: "image/png" }),
   }), /does not match/);
 });
 
 test("mock receipts enforce the 10 MB limit", async () => {
   const ledger = new MockLedger();
   const bytes = new Uint8Array(MAX_RECEIPT_BYTES);
-  bytes.set(new TextEncoder().encode("%PDF-"));
-  const atLimit = new File([bytes], "limit.pdf", { type: "application/pdf" });
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const atLimit = new File([bytes], "limit.png", { type: "image/png" });
   assert.equal((await ledger.setReceipt("at-limit", "mock-income", { file: atLimit }))
     .transactions.find((entry) => entry.id === "mock-income")?.hasReceipt, true);
-  const tooLarge = new File([bytes, "x"], "large.pdf", { type: "application/pdf" });
+  const tooLarge = new File([bytes, "x"], "large.png", { type: "image/png" });
   await assert.rejects(ledger.setReceipt("over-limit", "mock-income", { file: tooLarge, reason: "Replace" }), /10 MB/);
 });
 

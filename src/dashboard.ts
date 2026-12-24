@@ -391,7 +391,7 @@ export class Dashboard {
             <div class="account-form__field" id="receipt-file-field">
               <span class="receipt-file-label">Receipt file</span>
               <input id="receipt-file" class="receipt-file-input" type="file"
-                accept="image/jpeg,image/png,image/webp,application/pdf" aria-label="Receipt file" aria-describedby="receipt-file-hint" />
+                accept="image/jpeg,image/png,image/webp" aria-label="Receipt file" aria-describedby="receipt-file-hint" />
               <label class="receipt-dropzone" id="receipt-dropzone" for="receipt-file">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 16V4m-4 4 4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
@@ -399,7 +399,7 @@ export class Dashboard {
                 <span>Drag and drop a receipt, or <strong>browse files</strong></span>
                 <small id="receipt-file-name" aria-live="polite">No file selected</small>
               </label>
-              <span class="account-form__hint" id="receipt-file-hint">JPEG, PNG, WebP or PDF, up to 10 MB.</span>
+              <span class="account-form__hint" id="receipt-file-hint">JPEG, PNG or WebP, up to 10 MB. PDF uploads are temporarily unavailable.</span>
             </div>
             <div class="account-form__field" id="receipt-reason-field" hidden>
               <label for="receipt-reason">Reason for change</label>
@@ -646,7 +646,12 @@ export class Dashboard {
                           <div class="tx-item__main">
                             ${t.category && t.category.toLocaleLowerCase() !== "initial balance" ? `<span class="tx-item__category">${escapeHtml(t.category)}</span>` : ""}
                             <p class="tx-item__desc">${escapeHtml(t.description)}</p>
-                            ${t.createdByPosition ? `<small class="tx-item__recorded-by">Recorded by ${escapeHtml(t.createdByPosition)}</small>` : ""}
+                            <div class="tx-item__meta">
+                              <button type="button" class="tx-item__copy-id" aria-label="Copy transaction ID" title="Copy transaction ID">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+                              </button>
+                              ${t.createdByPosition ? `<small class="tx-item__recorded-by">Recorded by ${escapeHtml(t.createdByPosition)}</small>` : ""}
+                            </div>
                           </div>
                           <div class="tx-item__details">
                             <p class="tx-item__amount ${t.type}">${formatTransactionAmount(t.type, t.amount)}</p>
@@ -1733,7 +1738,7 @@ const toggleType = (filter: string): void => {
       if (!file) return;
       if (!RECEIPT_TYPES.has(file.type) || file.size <= 0 || file.size > MAX_RECEIPT_BYTES) {
         receiptFile.value = "";
-        receiptError.textContent = "Choose a JPEG, PNG, WebP or PDF receipt up to 10 MB.";
+        receiptError.textContent = "Choose a JPEG, PNG or WebP receipt up to 10 MB. PDF uploads are temporarily unavailable.";
         receiptError.hidden = false;
         return;
       }
@@ -2073,6 +2078,23 @@ const toggleType = (filter: string): void => {
     });
     list.addEventListener("click", (event) => {
       if (event.target instanceof Element) {
+        const copyButton = event.target.closest<HTMLButtonElement>(".tx-item__copy-id");
+        if (copyButton) {
+          const transactionId = copyButton.closest<HTMLElement>(".tx-item")?.dataset.transactionId;
+          if (!transactionId) {
+            showToast("The transaction ID could not be found.", "error");
+          } else if (!navigator.clipboard?.writeText) {
+            showToast("Clipboard access is unavailable. Try a supported browser.", "error");
+          } else {
+            void navigator.clipboard.writeText(transactionId).then(() => {
+              showToast("Transaction ID copied.", "info");
+            }).catch((error: unknown) => {
+              console.error("Could not copy the transaction ID.", error);
+              showToast("Could not copy the transaction ID. Check clipboard permissions and try again.", "error");
+            });
+          }
+          return;
+        }
         const receiptButton = event.target.closest<HTMLButtonElement>(".tx-receipt-button");
         if (receiptButton) {
           const transaction = this.transactions.find((entry) => entry.id === receiptButton.dataset.transactionId);

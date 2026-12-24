@@ -118,14 +118,49 @@ test("sends receipts to the Edge Function and downloads the returned file", asyn
     } },
   });
   const ledger = new SupabaseLedger(client);
-  const file = new File(["%PDF-example"], "receipt.pdf", { type: "application/pdf" });
+  const file = new File(["image bytes"], "receipt.png", { type: "image/png" });
   await ledger.setReceipt("request", "transaction", { file, reason: "Correction" });
   assert.equal(calls[0].get("action"), "upload");
   assert.equal(calls[0].get("reason"), "Correction");
+  const uploaded = calls[0].get("file");
+  assert.ok(uploaded instanceof File);
+  assert.equal(uploaded.name, "transaction.png");
+  assert.equal(uploaded.type, "image/png");
+  assert.equal(await uploaded.text(), "image bytes");
   const receipt = await ledger.getReceipt("transaction", "42");
   assert.equal(calls[1].get("versionId"), "42");
   assert.equal(receipt.name, "receipt.pdf");
   assert.equal(await receipt.blob.text(), "%PDF-example");
+});
+
+test("names uploaded images after the transaction regardless of their original filename", async () => {
+  const uploads: File[] = [];
+  const client = createClient("https://example.supabase.co", "public-key", {
+    global: { fetch: async (input, init) => {
+      if (String(input).includes("/functions/v1/ledger-receipts")) {
+        const file = (init?.body as FormData).get("file");
+        assert.ok(file instanceof File);
+        uploads.push(file);
+        return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json" } });
+      }
+      return new Response(JSON.stringify(response), { headers: { "Content-Type": "application/json" } });
+    } },
+  });
+  const ledger = new SupabaseLedger(client);
+  for (const [type, extension] of [["image/jpeg", "jpg"], ["image/png", "png"], ["image/webp", "webp"]]) {
+    await ledger.setReceipt("request", "transaction", { file: new File(["image bytes"], "original.pdf", { type }) });
+    const uploaded = uploads[uploads.length - 1];
+    assert.equal(uploaded.name, `transaction.${extension}`);
+    assert.equal(uploaded.type, type);
+    assert.equal(await uploaded.text(), "image bytes");
+  }
+  await assert.rejects(ledger.setReceipt("request", "transaction", {
+    file: new File(["file"], "file.txt", { type: "text/plain" }),
+  }), /Choose a JPEG/);
+  await assert.rejects(ledger.setReceipt("request", "transaction", {
+    file: new File(["%PDF-test"], "receipt.pdf", { type: "application/pdf" }),
+  }), /PDF uploads are temporarily unavailable/);
+  assert.equal(uploads.length, 3);
 });
 
 test("surfaces database validation errors without treating them as successful writes", async () => {

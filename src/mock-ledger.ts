@@ -4,7 +4,7 @@ import { LedgerRequestError, type Ledger, type LedgerAction, type LedgerSnapshot
 import { EARLIEST_LEDGER_DATE, ledgerToday, monthDates, monthIndex } from "./transaction-calendar.ts";
 import type { Transaction } from "./transaction-history.ts";
 import { createInitialBalanceTransactions, createTransaction, editTransaction, type TransactionInput } from "./transactions.ts";
-import { MAX_RECEIPT_BYTES, receiptType } from "./receipt-validation.ts";
+import { MAX_RECEIPT_BYTES, RECEIPT_TYPES, receiptFilename, receiptType } from "./receipt-validation.ts";
 
 export const mockCatalog: Catalog = {
   positions: ["Treasurer", "Auditor", "Secretary"],
@@ -105,15 +105,17 @@ export class MockLedger implements Ledger {
 
   async setReceipt(requestId: string, transactionId: string, input: ReceiptInput): Promise<LedgerSnapshot> {
     const file = input.file;
-    if (!file.name.trim() || [...file.name].length > 255 || file.size <= 0 || file.size > MAX_RECEIPT_BYTES) {
-      return fail("Choose a JPEG, PNG, WebP or PDF receipt up to 10 MB.");
+    if (!file.name.trim() || [...file.name].length > 255 || !RECEIPT_TYPES.has(file.type) ||
+        file.size <= 0 || file.size > MAX_RECEIPT_BYTES) {
+      return fail("Choose a JPEG, PNG or WebP receipt up to 10 MB. PDF uploads are temporarily unavailable.");
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (receiptType(bytes) !== file.type) return fail("The receipt file type does not match its contents.");
     const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
       .map((value) => value.toString(16).padStart(2, "0")).join("");
-    const details = JSON.stringify([file.name, file.type, hash]);
-    const receipt = { blob: file, name: file.name };
+    const name = receiptFilename(transactionId, file.type);
+    const details = JSON.stringify([name, file.type, hash]);
+    const receipt = { blob: file, name };
     const reason = input.reason?.trim() ?? "";
     if (reason.length > 500) return fail("The receipt reason is too long.");
     const signature = JSON.stringify(["set_receipt", transactionId, details, reason]);

@@ -1,5 +1,14 @@
 export const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
-export const RECEIPT_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
+export const RECEIPT_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+export function receiptFilename(transactionId: string, type: string): string {
+  switch (type) {
+    case "image/jpeg": return `${transactionId}.jpg`;
+    case "image/png": return `${transactionId}.png`;
+    case "image/webp": return `${transactionId}.webp`;
+    default: throw new Error("Choose a JPEG, PNG or WebP receipt up to 10 MB. PDF uploads are temporarily unavailable.");
+  }
+}
 
 export function receiptType(bytes: Uint8Array): string | null {
   const startsWith = (signature: number[]): boolean =>

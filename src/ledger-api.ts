@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Wallet } from "./accounts.ts";
 import type { Transaction, TransactionEdit } from "./transaction-history.ts";
+import { receiptFilename } from "./receipt-validation.ts";
 
 export type LedgerSnapshot = {
   canWrite: boolean;
@@ -206,7 +207,7 @@ export class SupabaseLedger {
     form.set("requestId", requestId);
     form.set("transactionId", transactionId);
     if (input.reason) form.set("reason", input.reason);
-    form.set("file", input.file);
+    form.set("file", input.file, receiptFilename(transactionId, input.file.type));
     const { data } = await this.receiptRequest(form);
     if (typeof data !== "object" || data === null || !("ok" in data) || data.ok !== true) {
       throw new LedgerRequestError("Could not confirm the receipt. Retry without changing the form.", true);
