@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { renderLogin, renderSignInGate } from "./auth-views";
 import { LedgerApp } from "./ledger-app";
+import { receiptUploadFetch } from "./ledger-api";
 import { Dashboard } from "./dashboard";
 import { startSite, transitionWithLoader } from "./loading";
 import { isMockEnvironment, MockLedger, mockCatalog } from "./mock-ledger";
@@ -48,7 +49,9 @@ async function initApp(): Promise<void> {
     return;
   }
 
-  const client = createClient(supabaseConfig.url, supabaseConfig.publicKey);
+  const client = createClient(supabaseConfig.url, supabaseConfig.publicKey, {
+    global: { fetch: receiptUploadFetch },
+  });
   await new LedgerApp(app, client).start();
 }
 

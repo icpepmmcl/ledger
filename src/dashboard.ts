@@ -9,8 +9,8 @@ import { EARLIEST_LEDGER_DATE, firstAvailableMonth, formatDateLabel, ledgerToday
 import { formatTransactionAmount, renderTransactionHistory, renderTransactionVoid, type Transaction } from "./transaction-history";
 import { createPickerPopup, renderTransactionPicker, setupTransactionPicker } from "./transaction-picker";
 import { matchesTransactionSearch, matchingSearchMonths } from "./transaction-search";
-import { createTransaction, editTransaction, expenseTransactionWallets, transactionCategories, transactionWallets } from "./transactions";
-import { MAX_RECEIPT_BYTES, RECEIPT_TYPES } from "./receipt-validation";
+import { createTransaction, editTransaction, editTransactionCategory, expenseTransactionWallets, transactionCategories, transactionWallets } from "./transactions";
+import { MAX_RECEIPT_BYTES, RECEIPT_TYPES, RECEIPT_UPLOAD_ERROR } from "./receipt-validation";
 import { collectionProjection, renderCollection, type Collection } from "./collections";
 
 type DashboardViewState = {
@@ -403,11 +403,11 @@ export class Dashboard {
             <h2 id="edit-modal-title">Edit transaction</h2>
             <button class="edit-modal__close" type="button" aria-label="Close edit dialog">×</button>
           </div>
-          ${this.receiptsEnabled ? `
-          <div class="edit-kind" role="group" aria-label="What to edit" data-selection="amount">
+          <div class="edit-kind" role="group" aria-label="What to edit" data-selection="amount" data-edit-count="${this.receiptsEnabled ? "3" : "2"}">
             <button type="button" class="edit-kind__option" id="edit-kind-amount" aria-pressed="true">Amount</button>
-            <button type="button" class="edit-kind__option" id="edit-kind-receipt" aria-pressed="false">Receipt</button>
-          </div>` : ""}
+            <button type="button" class="edit-kind__option" id="edit-kind-category" aria-pressed="false">Category</button>
+            ${this.receiptsEnabled ? '<button type="button" class="edit-kind__option" id="edit-kind-receipt" aria-pressed="false">Receipt</button>' : ""}
+          </div>
           <form class="account-form" id="edit-form">
             <div class="account-form__field">
               <label for="edit-amount">New total</label>
@@ -424,6 +424,22 @@ export class Dashboard {
             <p class="account-form__error" role="alert" hidden></p>
             <button class="button button--primary" type="submit">Save edit</button>
           </form>
+          <form class="account-form" id="edit-category-form" hidden>
+            <div class="account-form__field">
+              <label for="edit-category">Category</label>
+              <input id="edit-category" type="text" list="edit-category-options" placeholder="Leave blank to remove category" />
+              <datalist id="edit-category-options">
+                ${transactionCategories(this.transactions).map((category) => `<option value="${escapeHtml(category)}"></option>`).join("")}
+              </datalist>
+              <span class="account-form__hint">Leave blank to remove the category.</span>
+            </div>
+            <div class="account-form__field">
+              <label for="edit-category-reason">Reason</label>
+              <input id="edit-category-reason" type="text" placeholder="e.g. Corrected classification" required />
+            </div>
+            <p class="account-form__error" role="alert" hidden></p>
+            <button class="button button--primary" type="submit">Save category</button>
+          </form>
           <form class="account-form" id="receipt-form" hidden>
             <div class="account-form__field" id="receipt-file-field">
               <span class="receipt-file-label">Receipt file</span>
@@ -436,7 +452,7 @@ export class Dashboard {
                 <span>Drag and drop a receipt, or <strong>browse files</strong></span>
                 <small id="receipt-file-name" aria-live="polite">No file selected</small>
               </label>
-              <span class="account-form__hint" id="receipt-file-hint">JPEG, PNG or WebP, up to 10 MB. PDF uploads are temporarily unavailable.</span>
+              <span class="account-form__hint" id="receipt-file-hint">JPEG, PNG or WebP, up to 10 MB.</span>
             </div>
             <div class="account-form__field" id="receipt-reason-field" hidden>
               <label for="receipt-reason">Reason for change</label>
@@ -446,6 +462,8 @@ export class Dashboard {
             ${this.mockMode ? '<p class="account-form__hint">Mock mode: files stay in memory and are not uploaded to Google Drive.</p>' : ""}
             <p class="account-form__error" role="alert" hidden></p>
             <button class="button button--primary" type="submit">Save receipt</button>
+            <div class="receipt-upload-progress" role="progressbar" aria-label="Receipt upload" aria-valuemin="0"
+              aria-valuemax="100" tabindex="-1" hidden><span>Uploading receipt…</span></div>
           </form>
         </dialog>
         <dialog class="edit-modal" id="transaction-actions-modal" aria-labelledby="transaction-actions-title">
@@ -641,7 +659,7 @@ export class Dashboard {
                 <label for="transaction-category">Category</label>
                 <div class="account-position" id="transaction-category-picker">
                   <input id="transaction-category" type="text" role="combobox" aria-autocomplete="list"
-                    aria-controls="transaction-categories" aria-expanded="false" autocomplete="off" placeholder="Search or add a category" required />
+                    aria-controls="transaction-categories" aria-expanded="false" autocomplete="off" placeholder="Search or add a category (optional)" />
                   <div class="account-position__list" id="transaction-categories" role="listbox" aria-label="Categories" hidden>
                     ${transactionCategories(this.transactions).map((category, index) => `<div class="account-position__option" id="transaction-category-option-${index}" role="option" aria-selected="false">${escapeHtml(category)}</div>`).join("")}
                   </div>
@@ -1266,7 +1284,6 @@ export class Dashboard {
       const collectionField = this.root.querySelector<HTMLElement>("#transaction-collection-field");
       if (collectionField) collectionField.hidden = transactionType !== "income";
       transactionCategoryField.hidden = transfer;
-      transactionCategory.required = !transfer;
       transactionCategory.disabled = transfer;
       transactionDestinationField.hidden = !transfer;
       transactionTitle.placeholder = transfer ? "e.g. Wallet transfer" : transactionType === "income" ? "e.g. Membership dues" : "e.g. Office supplies";
@@ -1316,9 +1333,7 @@ export class Dashboard {
     };
     const validateTransactionDetails = (): boolean => {
       transactionTitle.setCustomValidity(transactionTitle.value.trim() ? "" : "Enter a title.");
-      transactionCategory.setCustomValidity(
-        transactionType === "transfer" || transactionCategory.value.trim() ? "" : "Enter a category.",
-      );
+      transactionCategory.setCustomValidity("");
       const fields = [transactionTitle, transactionAmount, transactionDate];
       if (transactionType !== "transfer") fields.push(transactionCategory);
       for (const field of fields) {
@@ -1942,6 +1957,7 @@ const toggleType = (filter: string): void => {
     const receiptForm = this.root.querySelector<HTMLFormElement>("#receipt-form")!;
     const editKind = this.root.querySelector<HTMLElement>(".edit-kind");
     const editKindAmount = this.root.querySelector<HTMLButtonElement>("#edit-kind-amount");
+    const editKindCategory = this.root.querySelector<HTMLButtonElement>("#edit-kind-category")!;
     const editKindReceipt = this.root.querySelector<HTMLButtonElement>("#edit-kind-receipt");
     const receiptFile = this.root.querySelector<HTMLInputElement>("#receipt-file")!;
     const receiptDropzone = this.root.querySelector<HTMLLabelElement>("#receipt-dropzone")!;
@@ -1949,6 +1965,13 @@ const toggleType = (filter: string): void => {
     const receiptReason = this.root.querySelector<HTMLInputElement>("#receipt-reason")!;
     const receiptReasonField = this.root.querySelector<HTMLElement>("#receipt-reason-field")!;
     const receiptError = receiptForm.querySelector<HTMLElement>(".account-form__error")!;
+    const receiptProgress = receiptForm.querySelector<HTMLElement>(".receipt-upload-progress")!;
+    const receiptProgressLabel = receiptProgress.querySelector<HTMLElement>("span")!;
+    const receiptFields = receiptForm.querySelectorAll<HTMLElement>(".account-form__field");
+    const editCategoryForm = this.root.querySelector<HTMLFormElement>("#edit-category-form")!;
+    const editCategory = this.root.querySelector<HTMLInputElement>("#edit-category")!;
+    const editCategoryReason = this.root.querySelector<HTMLInputElement>("#edit-category-reason")!;
+    const editCategoryError = editCategoryForm.querySelector<HTMLElement>(".account-form__error")!;
     let actionCard: HTMLElement | null = null;
     let editingTransactionId = "";
     let voidingTransaction: Transaction | null = null;
@@ -1966,14 +1989,17 @@ const toggleType = (filter: string): void => {
       receiptReason.required = transaction.hasReceipt === true;
       receiptError.hidden = true;
     };
-    const selectEditKind = (kind: "amount" | "receipt"): void => {
+    const selectEditKind = (kind: "amount" | "category" | "receipt"): void => {
       editForm.hidden = kind !== "amount";
+      editCategoryForm.hidden = kind !== "category";
       receiptForm.hidden = kind !== "receipt";
       if (editKind) editKind.dataset.selection = kind;
       editKindAmount?.setAttribute("aria-pressed", String(kind === "amount"));
+      editKindCategory.setAttribute("aria-pressed", String(kind === "category"));
       editKindReceipt?.setAttribute("aria-pressed", String(kind === "receipt"));
     };
     editKindAmount?.addEventListener("click", () => selectEditKind("amount"));
+    editKindCategory.addEventListener("click", () => selectEditKind("category"));
     editKindReceipt?.addEventListener("click", () => selectEditKind("receipt"));
     const selectReceiptFile = (file: File | null): void => {
       receiptRequestId = crypto.randomUUID();
@@ -1983,7 +2009,7 @@ const toggleType = (filter: string): void => {
       if (!file) return;
       if (!RECEIPT_TYPES.has(file.type) || file.size <= 0 || file.size > MAX_RECEIPT_BYTES) {
         receiptFile.value = "";
-        receiptError.textContent = "Choose a JPEG, PNG or WebP receipt up to 10 MB. PDF uploads are temporarily unavailable.";
+        receiptError.textContent = RECEIPT_UPLOAD_ERROR;
         receiptError.hidden = false;
         return;
       }
@@ -2037,17 +2063,32 @@ const toggleType = (filter: string): void => {
       const input = { file, reason };
       this.saving = true;
       this.sync?.request();
-      receiptForm.inert = true;
-      receiptForm.setAttribute("aria-busy", "true");
+      receiptFields.forEach((field) => { field.inert = true; });
       const submit = receiptForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
       const close = editModal.querySelector<HTMLButtonElement>(".edit-modal__close")!;
-      submit.textContent = "Saving…";
+      submit.hidden = true;
+      receiptProgress.hidden = false;
+      receiptProgress.style.setProperty("--receipt-progress", "0%");
+      receiptProgress.removeAttribute("aria-valuenow");
+      receiptProgressLabel.textContent = "Uploading receipt…";
+      receiptProgress.focus();
       close.disabled = true;
       if (editKind) editKind.inert = true;
       const preventCancel = (cancel: Event): void => cancel.preventDefault();
       editModal.addEventListener("cancel", preventCancel);
       try {
-        const snapshot = await this.ledger.setReceipt(receiptRequestId, transaction.id, input);
+        const snapshot = await this.ledger.setReceipt(receiptRequestId, transaction.id, input, (percent) => {
+          if (percent === null) {
+            receiptProgress.removeAttribute("aria-valuenow");
+            receiptProgressLabel.textContent = "Uploading receipt…";
+            return;
+          }
+          receiptProgress.style.setProperty("--receipt-progress", `${percent}%`);
+          receiptProgress.setAttribute("aria-valuenow", String(percent));
+          receiptProgressLabel.textContent = percent === 100
+            ? "Uploaded 100% — saving receipt…"
+            : `Uploading receipt… ${percent}%`;
+        });
         if (!this.active || !editModal.isConnected) return;
         this.setSnapshot(snapshot);
         editModal.close();
@@ -2063,13 +2104,40 @@ const toggleType = (filter: string): void => {
         }
       } finally {
         this.saving = false;
-        receiptForm.inert = false;
-        receiptForm.removeAttribute("aria-busy");
-        submit.textContent = "Save receipt";
+        receiptFields.forEach((field) => { field.inert = false; });
+        receiptProgress.hidden = true;
+        submit.hidden = false;
         close.disabled = false;
         if (editKind) editKind.inert = false;
         editModal.removeEventListener("cancel", preventCancel);
+        if (this.active && editModal.isConnected && editModal.open) submit.focus();
       }
+    });
+    editCategoryForm.addEventListener("input", () => { editCategoryError.hidden = true; });
+    editCategoryForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const transaction = this.transactions.find((item) => item.id === editingTransactionId);
+      if (!transaction) {
+        editCategoryError.textContent = "The transaction could not be found.";
+        editCategoryError.hidden = false;
+        return;
+      }
+      const result = editTransactionCategory(transaction, editCategory.value, editCategoryReason.value);
+      if (result.error !== undefined) {
+        editCategoryError.textContent = result.error;
+        editCategoryError.hidden = false;
+        return;
+      }
+      if (!await this.save("edit_transaction", {
+        transactionId: transaction.id,
+        category: editCategory.value.trim() || null,
+        reason: editCategoryReason.value,
+      }, editCategoryForm, editModal)) return;
+      editModal.close();
+      this.cleanupDashboard?.();
+      this.cleanupDashboard = null;
+      this.renderDashboard(transaction.date);
+      showToast("Category updated.", "info");
     });
     const openEditModal = (card: HTMLElement): void => {
       const transaction = this.transactions.find((item) => item.id === card.dataset.transactionId);
@@ -2079,10 +2147,18 @@ const toggleType = (filter: string): void => {
       }
       editingTransactionId = transaction.id;
       editForm.reset();
+      editCategoryForm.reset();
       prepareReceipt(transaction);
       selectEditKind("amount");
       editAmount.value = String(transaction.amount);
+      editCategory.value = transaction.category ?? "";
       editError.hidden = true;
+      editCategoryError.hidden = true;
+      editKindCategory.hidden = transaction.type === "transfer";
+      if (editKind) {
+        editKind.hidden = transaction.type === "transfer" && !this.receiptsEnabled;
+        editKind.dataset.editCount = transaction.type === "transfer" || !this.receiptsEnabled ? "2" : "3";
+      }
       this.root.querySelector<HTMLElement>("#edit-modal-title")!.textContent = `Edit ${transaction.description}`;
       editModal.showModal();
       if (!window.matchMedia("(pointer: coarse)").matches) editAmount.focus();

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createClient } from "@supabase/supabase-js";
-import { LedgerRequestError, parseLedgerSnapshot, SupabaseLedger } from "../src/ledger-api.ts";
+import { LedgerRequestError, parseLedgerSnapshot, receiptUploadFetch, SupabaseLedger } from "../src/ledger-api.ts";
 
 const response = {
   canWrite: true,
@@ -178,8 +178,83 @@ test("names uploaded images after the transaction regardless of their original f
   }), /Choose a JPEG/);
   await assert.rejects(ledger.setReceipt("request", "transaction", {
     file: new File(["%PDF-test"], "receipt.pdf", { type: "application/pdf" }),
-  }), /PDF uploads are temporarily unavailable/);
+  }), /Choose a JPEG, PNG or WebP/);
   assert.equal(uploads.length, 3);
+});
+
+test("reports actual receipt upload progress and waits for server confirmation", async (t) => {
+  let sent!: () => void;
+  let requestSent = new Promise<void>((resolve) => { sent = resolve; });
+  let xhr!: FakeUpload;
+  class FakeUpload {
+    upload: {
+      onprogress?: (event: { lengthComputable: boolean; loaded: number; total: number }) => void;
+      onload?: () => void;
+    } = {};
+    onload?: () => void;
+    onerror?: () => void;
+    onabort?: () => void;
+    responseType = "";
+    response = new Blob([JSON.stringify({ ok: true })], { type: "application/json" });
+    status = 200;
+    statusText = "OK";
+    headers = new Headers();
+    body?: FormData;
+    url = "";
+    open(method: string, url: string): void {
+      assert.equal(method, "POST");
+      this.url = url;
+    }
+    setRequestHeader(name: string, value: string): void { this.headers.set(name, value); }
+    getAllResponseHeaders(): string { return "content-type: application/json\r\n"; }
+    send(body: FormData): void { this.body = body; xhr = this; sent(); }
+    abort(): void { this.onabort?.(); }
+  }
+  const originalXHR = Object.getOwnPropertyDescriptor(globalThis, "XMLHttpRequest");
+  Object.defineProperty(globalThis, "XMLHttpRequest", { configurable: true, value: FakeUpload });
+  t.after(() => {
+    if (originalXHR) Object.defineProperty(globalThis, "XMLHttpRequest", originalXHR);
+    else Reflect.deleteProperty(globalThis, "XMLHttpRequest");
+  });
+  t.mock.method(globalThis, "fetch", async () =>
+    new Response(JSON.stringify(response), { headers: { "Content-Type": "application/json" } }));
+  const client = createClient("https://example.supabase.co", "public-key", {
+    global: { fetch: receiptUploadFetch },
+    accessToken: async () => "test-session-token",
+  });
+  const progress: (number | null)[] = [];
+  let finished = false;
+  const saving = new SupabaseLedger(client).setReceipt(
+    "request", "transaction", { file: new File(["image bytes"], "receipt.png", { type: "image/png" }) },
+    (percent) => progress.push(percent),
+  ).then((snapshot) => { finished = true; return snapshot; });
+
+  await requestSent;
+  assert.match(xhr.url, /\/functions\/v1\/ledger-receipts$/);
+  assert.equal(xhr.headers.get("apikey"), "public-key");
+  assert.equal(xhr.headers.get("authorization"), "Bearer test-session-token");
+  assert.equal(xhr.headers.has("content-type"), false);
+  assert.equal(xhr.body?.get("requestId"), "request");
+  xhr.upload.onprogress?.({ lengthComputable: false, loaded: 10, total: 0 });
+  xhr.upload.onprogress?.({ lengthComputable: true, loaded: 25, total: 100 });
+  xhr.upload.onload?.();
+  assert.deepEqual(progress, [null, 25, 100]);
+  assert.equal(finished, false);
+  xhr.onload?.();
+  assert.equal((await saving).canWrite, true);
+
+  requestSent = new Promise<void>((resolve) => { sent = resolve; });
+  const failing = new SupabaseLedger(client).setReceipt(
+    "another-request", "transaction", { file: new File(["image bytes"], "receipt.png", { type: "image/png" }) },
+    () => {},
+  );
+  await requestSent;
+  xhr.status = 400;
+  xhr.statusText = "Bad Request";
+  xhr.response = new Blob([JSON.stringify({ error: "Receipt rejected." })], { type: "application/json" });
+  xhr.onload?.();
+  await assert.rejects(failing, (error) =>
+    error instanceof LedgerRequestError && error.message === "Receipt rejected." && !error.outcomeUnknown);
 });
 
 test("surfaces database validation errors without treating them as successful writes", async () => {

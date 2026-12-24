@@ -193,6 +193,43 @@ input:disabled {
   cursor: progress;
 }
 
+.receipt-upload-progress {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-height: 2.9rem;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: var(--radius-card);
+  background: var(--color-red);
+  color: var(--color-white);
+  font-size: 1rem;
+  cursor: progress;
+}
+
+.receipt-upload-progress::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 auto 0 0;
+  width: var(--receipt-progress, 0%);
+  background: rgb(255 255 255 / 30%);
+  content: "";
+}
+
+#receipt-form > .button[hidden],
+.receipt-upload-progress[hidden],
+.edit-kind[hidden] {
+  display: none;
+}
+
+.tx-item__history-category {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+  text-align: right;
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -895,8 +932,21 @@ input:disabled {
   transition: transform 220ms ease;
 }
 
-.edit-kind[data-selection="receipt"]::before {
+.edit-kind[data-edit-count="3"]::before {
+  width: calc((100% - 0.4rem) / 3);
+}
+
+.edit-kind[data-selection="category"]::before,
+.edit-kind[data-selection="receipt"][data-edit-count="2"]::before {
   transform: translateX(100%);
+}
+
+.edit-kind[data-selection="receipt"][data-edit-count="3"]::before {
+  transform: translateX(200%);
+}
+
+.edit-kind__option[hidden] {
+  display: none;
 }
 
 .edit-kind__option {

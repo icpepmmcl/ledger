@@ -22,14 +22,73 @@ export type LedgerAction = "create_account" | "add_wallet" | "create_transaction
   | "set_collection_archived" | "delete_collection";
 
 export type ReceiptInput = { file: File; reason?: string };
+export type ReceiptUploadProgress = (percent: number | null) => void;
 
 export interface Ledger {
   load(): Promise<LedgerSnapshot>;
   apply(requestId: string, action: LedgerAction, payload: Record<string, unknown>): Promise<LedgerSnapshot>;
-  setReceipt(requestId: string, transactionId: string, input: ReceiptInput): Promise<LedgerSnapshot>;
+  setReceipt(requestId: string, transactionId: string, input: ReceiptInput, onProgress?: ReceiptUploadProgress): Promise<LedgerSnapshot>;
   getReceipt(transactionId: string, versionId?: string): Promise<{ blob: Blob; name: string }>;
   watch(onChange: () => void, onConnected: () => void, onError: (error: unknown) => void): () => void;
 }
+
+const receiptProgress = new WeakMap<FormData, ReceiptUploadProgress>();
+
+export const receiptUploadFetch: typeof fetch = (input, init) => {
+  const form = init?.body;
+  if (!(form instanceof FormData)) return fetch(input, init);
+  const onProgress = receiptProgress.get(form);
+  if (!onProgress) return fetch(input, init);
+
+  return new Promise<Response>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    const signal = init?.signal;
+    const abort = (): void => request.abort();
+    const cleanup = (): void => signal?.removeEventListener("abort", abort);
+    if (signal?.aborted) {
+      reject(new DOMException("The request was aborted.", "AbortError"));
+      return;
+    }
+    request.open(init?.method ?? "POST", String(input));
+    new Headers(init?.headers).forEach((value, name) => request.setRequestHeader(name, value));
+    request.responseType = "blob";
+    request.upload.onprogress = (event) => {
+      onProgress(event.lengthComputable && event.total > 0
+        ? Math.min(100, Math.floor(event.loaded * 100 / event.total))
+        : null);
+    };
+    request.upload.onload = () => onProgress(100);
+    request.onload = () => {
+      cleanup();
+      if (request.status === 0) {
+        reject(new TypeError("Could not reach the receipt service."));
+        return;
+      }
+      const headers = new Headers();
+      for (const line of request.getAllResponseHeaders().trim().split(/[\r\n]+/)) {
+        const separator = line.indexOf(":");
+        if (separator > 0) headers.append(line.slice(0, separator).trim(), line.slice(separator + 1).trim());
+      }
+      const body = [204, 205, 304].includes(request.status) ? null : request.response as Blob;
+      resolve(new Response(body, { status: request.status, statusText: request.statusText, headers }));
+    };
+    request.onerror = () => {
+      cleanup();
+      reject(new TypeError("Could not reach the receipt service."));
+    };
+    request.onabort = () => {
+      cleanup();
+      reject(new DOMException("The request was aborted.", "AbortError"));
+    };
+    signal?.addEventListener("abort", abort, { once: true });
+    try {
+      request.send(form);
+    } catch (error) {
+      cleanup();
+      reject(error);
+    }
+  });
+};
 
 function object(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -53,7 +112,7 @@ function amount(value: unknown): number {
 
 function parseEdit(value: unknown): TransactionEdit {
   const entry = object(value);
-  if (entry.kind !== undefined && entry.kind !== "amount" && entry.kind !== "receipt") {
+  if (entry.kind !== undefined && entry.kind !== "amount" && entry.kind !== "receipt" && entry.kind !== "category") {
     throw new Error("The ledger response contains an invalid edit type.");
   }
   if (entry.kind === "receipt" && (typeof entry.receiptVersionId !== "string" || !/^[1-9]\d{0,18}$/.test(entry.receiptVersionId))) {
@@ -66,6 +125,9 @@ function parseEdit(value: unknown): TransactionEdit {
     createdBy: text(entry.createdBy),
     createdByPosition: text(entry.createdByPosition),
     ...(entry.kind === "receipt" ? { kind: "receipt" as const, receiptVersionId: text(entry.receiptVersionId) } : {}),
+    ...(entry.kind === "category"
+      ? { kind: "category" as const, category: entry.category === null ? null : text(entry.category) }
+      : {}),
   };
 }
 
@@ -253,14 +315,20 @@ export class SupabaseLedger {
     return { data, response };
   }
 
-  async setReceipt(requestId: string, transactionId: string, input: ReceiptInput): Promise<LedgerSnapshot> {
+  async setReceipt(requestId: string, transactionId: string, input: ReceiptInput, onProgress?: ReceiptUploadProgress): Promise<LedgerSnapshot> {
     const form = new FormData();
     form.set("action", "upload");
     form.set("requestId", requestId);
     form.set("transactionId", transactionId);
     if (input.reason) form.set("reason", input.reason);
     form.set("file", input.file, receiptFilename(transactionId, input.file.type));
-    const { data } = await this.receiptRequest(form);
+    if (onProgress) receiptProgress.set(form, onProgress);
+    let data: unknown;
+    try {
+      ({ data } = await this.receiptRequest(form));
+    } finally {
+      receiptProgress.delete(form);
+    }
     if (typeof data !== "object" || data === null || !("ok" in data) || data.ok !== true) {
       throw new LedgerRequestError("Could not confirm the receipt. Retry without changing the form.", true);
     }

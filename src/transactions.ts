@@ -102,6 +102,34 @@ export function editTransaction(
   };
 }
 
+export function editTransactionCategory(
+  transaction: Transaction,
+  category: string,
+  reason: string,
+): { transaction: Transaction; error?: never } | { error: string; transaction?: never } {
+  if (transaction.void) return { error: "Voided transactions cannot be edited." };
+  if (transaction.type === "transfer") return { error: "Transfers do not have categories." };
+  const description = reason.trim();
+  if (!description) return { error: "Enter a reason for the edit." };
+  const nextCategory = category.trim();
+  if (nextCategory === (transaction.category ?? "")) {
+    return { error: "Enter a category different from the current category." };
+  }
+  return {
+    transaction: {
+      ...transaction,
+      ...(nextCategory ? { category: nextCategory } : { category: undefined }),
+      editHistory: [...transaction.editHistory, {
+        description,
+        kind: "category",
+        category: nextCategory || null,
+        amount: transaction.amount,
+        createdAt: new Date().toISOString(),
+      }],
+    },
+  };
+}
+
 export function createTransaction(
   wallets: readonly Wallet[],
   transactions: readonly Transaction[],
@@ -124,9 +152,9 @@ export function createTransaction(
     return { error: "Select two different account wallets for the transfer." };
   }
   const categoryInput = input.category.trim();
-  if (input.type !== "transfer" && !categoryInput) return { error: "Enter a category." };
-  const category = transactionCategories(transactions)
-    .find((existing) => existing.toLocaleLowerCase() === categoryInput.toLocaleLowerCase()) ?? categoryInput;
+  const category = categoryInput
+    ? transactionCategories(transactions).find((existing) => existing.toLocaleLowerCase() === categoryInput.toLocaleLowerCase()) ?? categoryInput
+    : "";
   const sourceBalance = Math.round(source.balance * 100) + (input.type === "income" ? cents : -cents);
   const destinationBalance = destination ? Math.round(destination.balance * 100) + cents : 0;
   if (input.type !== "income" && sourceBalance < 0) {
@@ -146,7 +174,9 @@ export function createTransaction(
     editHistory: [],
     ...(input.type === "transfer"
       ? { fromWallet: source.name, toWallet: destination!.name }
-      : { wallet: source.name, category }),
+      : category
+        ? { wallet: source.name, category }
+        : { wallet: source.name }),
   };
   const updatedWallets = wallets.map((wallet) => {
     let adjustment = 0;

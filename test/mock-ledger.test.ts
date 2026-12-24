@@ -108,7 +108,7 @@ test("collections can add and remove goals without affecting the projection of o
 });
 
 test("receipt file signatures identify supported formats", () => {
-  assert.equal(receiptType(new TextEncoder().encode("%PDF-test")), "application/pdf");
+  assert.equal(receiptType(new TextEncoder().encode("%PDF-test")), null);
   assert.equal(receiptType(Uint8Array.from([0xff, 0xd8, 0xff])), "image/jpeg");
   assert.equal(receiptType(Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), "image/png");
   assert.equal(receiptType(new TextEncoder().encode("RIFF0000WEBP")), "image/webp");
@@ -150,7 +150,7 @@ test("mock receipts preserve balances, track changes and retry idempotently", as
   }), /does not match/);
   await assert.rejects(ledger.setReceipt("pdf", transaction.id, {
     file: new File(["%PDF-test"], "receipt.pdf", { type: "application/pdf" }),
-  }), /PDF uploads are temporarily unavailable/);
+  }), /Choose a JPEG, PNG or WebP/);
   await assert.rejects(ledger.setReceipt("disguised-pdf", transaction.id, {
     file: new File(["%PDF-test"], "receipt.png", { type: "image/png" }),
   }), /does not match/);
@@ -215,6 +215,22 @@ test("mock account, wallet and transaction edits update balances and history", a
   await assert.rejects(ledger.apply("zero", "edit_transaction", {
     transactionId: transfer.id, amount: 0, reason: "Invalid",
   }), /greater than zero/);
+});
+
+test("mock ledger creates an uncategorized transaction and records category edits", async () => {
+  const ledger = new MockLedger();
+  let snapshot = await ledger.apply("uncategorized", "create_transaction", {
+    date, type: "income", description: "Test income", amount: 25, category: "", walletId: "mock-cash", toWalletId: "",
+  });
+  const transaction = snapshot.transactions.at(-1)!;
+  assert.equal(transaction.category, undefined);
+  snapshot = await ledger.apply("category", "edit_transaction", {
+    transactionId: transaction.id, category: "Dues", reason: "Classification",
+  });
+  const updated = snapshot.transactions.at(-1)!;
+  assert.equal(updated.category, "Dues");
+  assert.equal(updated.editHistory.at(-1)?.kind, "category");
+  assert.equal(updated.editHistory.at(-1)?.category, "Dues");
 });
 
 test("mock ledger rejects invalid dates and negative historical balances atomically", async () => {

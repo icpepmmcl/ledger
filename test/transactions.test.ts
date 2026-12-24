@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Wallet } from "../src/accounts.ts";
 import type { Transaction } from "../src/transaction-history.ts";
-import { createInitialBalanceTransactions, createTransaction, editTransaction, expenseTransactionWallets, transactionCategories, transactionWallets, type TransactionInput } from "../src/transactions.ts";
+import { createInitialBalanceTransactions, createTransaction, editTransaction, editTransactionCategory, expenseTransactionWallets, transactionCategories, transactionWallets, type TransactionInput } from "../src/transactions.ts";
 
 const wallets: Wallet[] = [
   { id: "1", name: "Treasurer Cash", position: "Treasurer", type: "Cash", balance: 100 },
@@ -147,11 +147,25 @@ test("reactivates a historical wallet when a correction restores its balance", (
   assert.equal(result.wallets?.[0].inactive, undefined);
 });
 
+test("allows transactions without categories and edits categories with history", () => {
+  const created = createTransaction(wallets, transactions, { ...input, category: " " });
+  assert.equal(created.transaction?.category, undefined);
+
+  const categorized = editTransactionCategory(created.transaction!, "Dues", "Corrected classification");
+  assert.equal(categorized.transaction?.category, "Dues");
+  assert.equal(categorized.transaction?.editHistory[0].kind, "category");
+  assert.equal(categorized.transaction?.editHistory[0].category, "Dues");
+
+  const removed = editTransactionCategory(categorized.transaction!, "", "No category applies");
+  assert.equal(removed.transaction?.category, undefined);
+  assert.equal(removed.transaction?.editHistory[1].category, null);
+});
+
 test("rejects invalid entries and only offers wallets belonging to visible cards", () => {
   assert.deepEqual(transactionWallets(wallets).map((wallet) => wallet.id), ["1", "2", "3"]);
   for (const invalid of [
     { description: "   " }, { amount: 0 }, { amount: NaN }, { amount: 1.001 },
-    { category: " " }, { walletId: "4" }, { walletId: "missing" },
+    { walletId: "4" }, { walletId: "missing" },
     { type: "transfer" as const, toWalletId: "1" },
     { type: "transfer" as const, toWalletId: "missing" },
   ]) {

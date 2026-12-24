@@ -4,7 +4,7 @@ import { LedgerRequestError, type Ledger, type LedgerAction, type LedgerSnapshot
 import { EARLIEST_LEDGER_DATE, ledgerToday, monthDates, monthIndex } from "./transaction-calendar.ts";
 import type { Transaction } from "./transaction-history.ts";
 import { createInitialBalanceTransactions, createTransaction, editTransaction, type TransactionInput } from "./transactions.ts";
-import { MAX_RECEIPT_BYTES, RECEIPT_TYPES, receiptFilename, receiptType } from "./receipt-validation.ts";
+import { MAX_RECEIPT_BYTES, RECEIPT_TYPES, RECEIPT_UPLOAD_ERROR, receiptFilename, receiptType } from "./receipt-validation.ts";
 
 export const mockCatalog: Catalog = {
   positions: ["Treasurer", "Auditor", "Secretary"],
@@ -107,7 +107,7 @@ export class MockLedger implements Ledger {
     const file = input.file;
     if (!file.name.trim() || [...file.name].length > 255 || !RECEIPT_TYPES.has(file.type) ||
         file.size <= 0 || file.size > MAX_RECEIPT_BYTES) {
-      return fail("Choose a JPEG, PNG or WebP receipt up to 10 MB. PDF uploads are temporarily unavailable.");
+      return fail(RECEIPT_UPLOAD_ERROR);
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (receiptType(bytes) !== file.type) return fail("The receipt file type does not match its contents.");
@@ -248,7 +248,8 @@ export class MockLedger implements Ledger {
       if (type !== "income" && type !== "expense" && type !== "transfer") return fail("Select a valid transaction type.");
       const input: TransactionInput = {
         id: crypto.randomUUID(), date: validDate(payload.date), type, description: text(payload.description),
-        amount: number(payload.amount), category: type === "transfer" ? "" : text(payload.category),
+        amount: number(payload.amount), category: type === "transfer" ? "" :
+          typeof payload.category === "string" ? payload.category : fail("The mock request contains an invalid category."),
         walletId: text(payload.walletId), toWalletId: type === "transfer" ? text(payload.toWalletId) : "",
       };
       const result = createTransaction(next.wallets, next.transactions, input);
@@ -272,12 +273,33 @@ export class MockLedger implements Ledger {
     } else if (action === "edit_transaction") {
       const index = next.transactions.findIndex((transaction) => transaction.id === payload.transactionId);
       if (index < 0) return fail("The mock transaction could not be found.");
-      const result = editTransaction(next.wallets, next.transactions[index], number(payload.amount), text(payload.reason));
-      if (result.error !== undefined) return fail(result.error);
-      const history = result.transaction.editHistory;
-      history[history.length - 1] = { ...history[history.length - 1], createdBy: "mock-officer", createdByPosition: "Mock officer" };
-      next.wallets = result.wallets;
-      next.transactions[index] = result.transaction;
+      if (typeof payload.category === "string" || payload.category === null) {
+        const transaction = next.transactions[index];
+        const category = typeof payload.category === "string" ? payload.category : "";
+        const reason = text(payload.reason).trim();
+        if (!reason) return fail("Enter a reason for the edit.");
+        if (transaction.void) return fail("Voided transactions cannot be edited.");
+        if (transaction.type === "transfer") return fail("Transfers do not have categories.");
+        if (category.trim() === (transaction.category ?? "")) return fail("Enter a category different from the current category.");
+        if (category.trim()) transaction.category = category.trim();
+        else delete transaction.category;
+        transaction.editHistory.push({
+          description: reason,
+          kind: "category",
+          category: category.trim() || null,
+          amount: transaction.amount,
+          createdAt: new Date().toISOString(),
+          createdBy: "mock-officer",
+          createdByPosition: "Mock officer",
+        });
+      } else {
+        const result = editTransaction(next.wallets, next.transactions[index], number(payload.amount), text(payload.reason));
+        if (result.error !== undefined) return fail(result.error);
+        const history = result.transaction.editHistory;
+        history[history.length - 1] = { ...history[history.length - 1], createdBy: "mock-officer", createdByPosition: "Mock officer" };
+        next.wallets = result.wallets;
+        next.transactions[index] = result.transaction;
+      }
     } else if (action === "void_transaction") {
       const transaction = next.transactions.find((item) => item.id === payload.transactionId);
       if (!transaction || transaction.void) return fail("The transaction was not found or is already voided.");
