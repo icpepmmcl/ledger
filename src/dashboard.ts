@@ -410,6 +410,11 @@ export class Dashboard {
                 <p class="account-form__hint" id="account-wallet-empty" role="status" hidden>No matching wallets.</p>
               </div>
             </fieldset>
+            <div class="account-form__field">
+              <label for="account-opening-date">Opening balance date</label>
+              <input id="account-opening-date" type="date" max="${todayKey}" required />
+              <span class="account-form__hint">Applies to all initial amounts above.</span>
+            </div>
             <p class="account-form__hint">${this.catalog.positions.length === 0 ? "No active officer positions are configured." : availablePositions.length === 0 ? "All positions have non-zero balances." : ""}</p>
             <p class="account-form__error" role="alert" hidden></p>
             <button class="button button--primary" type="submit" ${availablePositions.length === 0 ? "disabled" : ""}>Create account</button>
@@ -441,6 +446,11 @@ export class Dashboard {
                 <span aria-hidden="true">₱</span>
                 <input id="manage-wallet-balance" type="number" inputmode="decimal" min="0" step="0.01" value="0" aria-label="Initial amount in PHP" required />
               </div>
+            </div>
+            <div class="account-form__field">
+              <label for="manage-wallet-opening-date">Opening balance date</label>
+              <input id="manage-wallet-opening-date" type="date" max="${todayKey}" required />
+              <span class="account-form__hint">An initial transaction is recorded only for a nonzero amount.</span>
             </div>
             <p class="account-form__error" role="alert" hidden></p>
             <button class="button button--primary" type="submit" id="manage-wallet-submit">Add wallet</button>
@@ -603,7 +613,7 @@ export class Dashboard {
     });
     const accountModal = this.root.querySelector<HTMLDialogElement>("#account-modal")!;
     const accountForm = this.root.querySelector<HTMLFormElement>("#account-form")!;
-    let accountInitialDate = todayKey;
+    const accountOpeningDate = this.root.querySelector<HTMLInputElement>("#account-opening-date")!;
     const accountPosition = this.root.querySelector<HTMLButtonElement>("#account-position")!;
     const positionPicker = this.root.querySelector<HTMLElement>("#account-position-picker")!;
     const positionValue = this.root.querySelector<HTMLElement>("#account-position-value")!;
@@ -823,7 +833,7 @@ export class Dashboard {
         }
         return;
       }
-      if (!await this.save("create_account", { position: selectedPosition, date: accountInitialDate, amounts }, accountForm, accountModal)) return;
+      if (!await this.save("create_account", { position: selectedPosition, date: accountOpeningDate.value, amounts }, accountForm, accountModal)) return;
       accountModal.close();
       this.render();
       showToast("Account created.", "info");
@@ -836,6 +846,7 @@ export class Dashboard {
     const manageList = this.root.querySelector<HTMLElement>("#manage-wallet-options")!;
     const manageOptions = [...manageList.querySelectorAll<HTMLElement>("[role=option]")];
     const manageBalance = this.root.querySelector<HTMLInputElement>("#manage-wallet-balance")!;
+    const manageOpeningDate = this.root.querySelector<HTMLInputElement>("#manage-wallet-opening-date")!;
     const manageSubmit = this.root.querySelector<HTMLButtonElement>("#manage-wallet-submit")!;
     const manageHint = this.root.querySelector<HTMLElement>("#manage-wallet-hint")!;
     const manageError = manageForm.querySelector<HTMLElement>(".account-form__error")!;
@@ -914,6 +925,7 @@ export class Dashboard {
         button.closest<HTMLElement>(".account-card-wrap")!.querySelector<HTMLButtonElement>(".account-card__menu-toggle")!.focus();
         const active = this.wallets.filter((wallet) => wallet.position === managedPosition && !wallet.inactive);
         manageForm.reset();
+        manageOpeningDate.value = todayKey;
         manageSearch.setCustomValidity("");
         manageError.hidden = true;
         const full = walletTypes.every((type) => active.some((wallet) => wallet.type === type));
@@ -983,7 +995,7 @@ export class Dashboard {
         manageError.hidden = false;
         return;
       }
-      if (!await this.save("add_wallet", { position: managedPosition, type, balance: manageBalance.valueAsNumber, date: todayKey }, manageForm, manageModal)) return;
+      if (!await this.save("add_wallet", { position: managedPosition, type, balance: manageBalance.valueAsNumber, date: manageOpeningDate.value }, manageForm, manageModal)) return;
       manageModal.close();
       this.render();
       showToast("Wallet added.", "info");
@@ -1212,8 +1224,8 @@ export class Dashboard {
         const date = actionDate;
         setMenuOpen(false);
         if (action.dataset.action === "account") {
-          accountInitialDate = date;
           accountForm.reset();
+          accountOpeningDate.value = date;
           accountWallets.querySelectorAll<HTMLElement>("[data-wallet-type]:not([data-wallet-type='Cash'])").forEach((row) => row.remove());
           addWallet.disabled = false;
           closeWalletPicker();
@@ -1838,6 +1850,8 @@ const toggleType = (filter: string): void => {
         currentMonth = nextMonth;
         todayKey = nextTodayKey;
         transactionDate.max = todayKey;
+        accountOpeningDate.max = todayKey;
+        manageOpeningDate.max = todayKey;
         if (wasCurrentMonth) selectedMonth = currentMonth;
         initializeMonth();
       }

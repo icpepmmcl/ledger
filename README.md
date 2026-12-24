@@ -2,14 +2,26 @@
 
 A financial ledger prototype for ICpEP-MMCL officers. It provides officer sign-in and a dashboard for managing accounts and transactions.
 
-## Main features
+## Development phases
 
-- Sign in with an officer username and password.
-- Create position accounts with Cash and other available wallets.
-- Record income, expenses, and transfers between wallets.
-- Edit a transaction amount with a reason and view its edit history.
-- Search and filter transactions by account and date.
-- Load officer positions and wallet types from Supabase.
+### Phase 1: Core ledger (current)
+
+- Officer sign-in and a detailed ledger for signed-in officers. Only officers assigned as editors by an administrator can make changes.
+- Position accounts with Cash and other configured wallet types, opening balances, and selectable opening dates.
+- Wallet balances by account and a grand total, derived from recorded transactions.
+- Income, expenses, and transfers with dates and descriptions; income and expenses also have categories.
+- Transaction amount corrections with reasons, edit history, and recorded officer attribution.
+- Transaction search and filters by account, type, and date, plus month navigation and date ranges.
+- Supabase persistence and server-side validation, including protection against negative historical balances.
+- Database access rules (Row Level Security) and authorized server functions to protect ledger data.
+- Realtime updates between open dashboards, with refreshes deferred while a form or menu is open.
+
+### Phase 2: Collections and proof (planned)
+
+- Collections that track their purpose, amount, due date, and who has paid. Collections will build on the existing transaction types.
+- Receipt uploads to Google Drive, available with the detailed ledger.
+- A public ledger view without private details, also available to officers.
+- Simple reports by month or term, with export.
 
 ## Run locally
 
@@ -41,7 +53,7 @@ Restart the server after changing `.env`.
 
 You need access to a Supabase project and a provisioned officer account.
 
-- Enable email/password sign-in in Supabase Auth. The app has no sign-up form; disable public sign-ups in Supabase and create officer users as an administrator.
+- Enable email/password sign-in in Supabase Auth. The app has no sign-up form; disable public sign-ups and anonymous sign-ins in Supabase, and create officer users as an administrator.
 - The app trims and lowercases the entered username, then appends `.invalid` to form the email sent to Supabase Auth. Create and confirm the user with that resulting email and a password. This synthetic address cannot receive confirmation or password-reset emails.
 - The project must provide active officer positions and wallet types. The signed-in role needs permission to read them under the database's access policies. An active wallet named `Cash` is required.
 - The database schema is not included in this repository and must be provisioned separately. Before deploying, an administrator must set up the ledger backend, including the snapshot and mutation functions used by the app, and configure its access policies.
@@ -87,11 +99,11 @@ The dashboard refreshes after a ledger-change notification and after reconnectin
 
 An authorized Supabase administrator can manage the lists in the project's Table Editor. The app shows active entries ordered by `sort_order`, then name. Keep `Cash` active. Names must be nonempty, trimmed, unique ignoring case, and must not contain `|`.
 
-Changes appear when the dashboard starts again. Reload to see changes made by other officers.
+Catalog changes appear when the dashboard starts again. Reload to see updated positions or wallet types.
 
 ### Use the ledger
 
-Create an account with at least one nonzero starting wallet balance. Use the account's three-dot menu to add wallets. Use the action menu to add income, expenses, or transfers. To correct a transaction, open its edit action and enter a new total and a reason.
+Create an account with at least one nonzero starting wallet balance. Select the opening balance date for its initial amounts; it defaults to today or the date chosen in the transaction list. Use the account's three-dot menu to add wallets and choose their opening balance dates. A zero initial amount does not create an opening transaction. Use the action menu to add income, expenses, or transfers. To correct a transaction, open its edit action and enter a new total and a reason.
 
 ### Test, build, and deploy
 
@@ -106,6 +118,6 @@ The GitHub Actions workflow runs tests and builds before deploying to GitHub Pag
 
 - The public ledger and receipt uploads are still in development; detailed records are intended only for signed-in officers.
 - If sign-in is unavailable, check the environment variables and restart the server. If sign-in fails, check the provisioned account and Supabase Auth settings.
-- If the ledger cannot load, check the connection, backend setup, catalog data, and database access policies. Select **Try again** after fixing the issue. If editing controls are missing for an authorized officer, check the user-to-role mapping.
+- If the ledger cannot load, check the connection, backend setup, catalog data, and database access policies. Select **Try again** after fixing the issue. If editing controls are missing for an authorized officer, check the editor assignment.
 - A position account is hidden when all its wallet balances are zero. Expenses and transfers cannot exceed the source wallet balance.
 - Catalog changes are not pushed into an already open dashboard session.
