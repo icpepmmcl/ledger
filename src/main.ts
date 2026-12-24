@@ -1,8 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
-import { renderSignInGate } from "./auth-views";
+import { renderLogin, renderSignInGate } from "./auth-views";
 import { LedgerApp } from "./ledger-app";
 import { Dashboard } from "./dashboard";
-import { startSite } from "./loading";
+import { startSite, transitionWithLoader } from "./loading";
 import { isMockEnvironment, MockLedger, mockCatalog } from "./mock-ledger";
 import { readSupabaseConfig } from "./supabase-config";
 import "./styles.css";
@@ -21,10 +21,18 @@ async function initApp(): Promise<void> {
 
   if (isMockEnvironment(import.meta.env.DEV, location.hostname)) {
     const ledger = new MockLedger();
-    const dashboard = new Dashboard(app, async () => {
-      if (window.confirm("Reset the mock ledger? All temporary changes will be lost.")) location.reload();
-    }, mockCatalog, ledger, await ledger.load(), true);
-    dashboard.render();
+    const root = app;
+    const showLogin = (): void => {
+      renderLogin(root, null, null, async () => {
+        const snapshot = await ledger.load();
+        const dashboard = new Dashboard(root, async () => {
+          dashboard.destroy();
+          await transitionWithLoader(showLogin);
+        }, mockCatalog, ledger, snapshot, true);
+        await transitionWithLoader(() => dashboard.render());
+      });
+    };
+    renderSignInGate(root, null, showLogin);
     return;
   }
 

@@ -2,9 +2,60 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { isMockEnvironment, MockLedger } from "../src/mock-ledger.ts";
 import { ledgerToday, monthDates, monthIndex } from "../src/transaction-calendar.ts";
+import { MAX_RECEIPT_BYTES, receiptType } from "../src/receipt-validation.ts";
 
 const today = ledgerToday();
 const date = monthDates(monthIndex(today), today)[0];
+
+test("receipt file signatures identify supported formats", () => {
+  assert.equal(receiptType(new TextEncoder().encode("%PDF-test")), "application/pdf");
+  assert.equal(receiptType(Uint8Array.from([0xff, 0xd8, 0xff])), "image/jpeg");
+  assert.equal(receiptType(Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), "image/png");
+  assert.equal(receiptType(new TextEncoder().encode("RIFF0000WEBP")), "image/webp");
+  assert.equal(receiptType(new TextEncoder().encode("RIFF")), null);
+  assert.equal(receiptType(new TextEncoder().encode("<svg>")), null);
+});
+
+test("mock receipts preserve balances, track changes and retry idempotently", async () => {
+  const ledger = new MockLedger();
+  const file = new File(["%PDF-first"], "receipt.pdf", { type: "application/pdf" });
+  const first = await ledger.setReceipt("receipt-1", "mock-income", { file });
+  const transaction = first.transactions.find((entry) => entry.id === "mock-income")!;
+  assert.equal(first.wallets[0].balance, 1000);
+  assert.equal(transaction.hasReceipt, true);
+  assert.equal(transaction.editHistory[0].description, "Receipt added");
+  assert.equal(transaction.editHistory[0].kind, "receipt");
+  assert.equal((await ledger.getReceipt(transaction.id)).name, "receipt.pdf");
+  assert.equal((await ledger.setReceipt("receipt-1", transaction.id, { file })).transactions
+    .find((entry) => entry.id === transaction.id)?.editHistory.length, 1);
+  await assert.rejects(ledger.setReceipt("receipt-1", transaction.id, {
+    file: new File(["%PDF-other"], "receipt.pdf", { type: "application/pdf" }),
+  }), /already used/);
+  const second = await ledger.setReceipt("receipt-2", transaction.id, {
+    file: new File(["%PDF-replacement"], "replacement.pdf", { type: "application/pdf" }),
+    reason: "Wrong receipt",
+  });
+  assert.equal(second.transactions.find((entry) => entry.id === transaction.id)?.editHistory[1].description, "Receipt changed: Wrong receipt");
+  assert.equal(await (await ledger.getReceipt(transaction.id)).blob.text(), "%PDF-replacement");
+  const firstVersion = transaction.editHistory[0].receiptVersionId!;
+  assert.equal(await (await ledger.getReceipt(transaction.id, firstVersion)).blob.text(), "%PDF-first");
+  await assert.rejects(ledger.getReceipt("another-transaction", firstVersion), /not found/);
+  await assert.rejects(ledger.setReceipt("no-reason", transaction.id, { file }), /reason/);
+  await assert.rejects(ledger.setReceipt("bad-file", transaction.id, {
+    file: new File(["not a PDF"], "receipt.pdf", { type: "application/pdf" }),
+  }), /does not match/);
+});
+
+test("mock receipts enforce the 10 MB limit", async () => {
+  const ledger = new MockLedger();
+  const bytes = new Uint8Array(MAX_RECEIPT_BYTES);
+  bytes.set(new TextEncoder().encode("%PDF-"));
+  const atLimit = new File([bytes], "limit.pdf", { type: "application/pdf" });
+  assert.equal((await ledger.setReceipt("at-limit", "mock-income", { file: atLimit }))
+    .transactions.find((entry) => entry.id === "mock-income")?.hasReceipt, true);
+  const tooLarge = new File([bytes, "x"], "large.pdf", { type: "application/pdf" });
+  await assert.rejects(ledger.setReceipt("over-limit", "mock-income", { file: tooLarge, reason: "Replace" }), /10 MB/);
+});
 
 test("development and loopback hosts always use the mock ledger", () => {
   for (const host of ["localhost", "LOCALHOST", "demo.localhost", "127.0.0.1", "127.1.2.3", "::1", "[::1]"]) {

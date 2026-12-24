@@ -10,6 +10,7 @@ import { formatTransactionAmount, renderTransactionHistory, renderTransactionVoi
 import { createPickerPopup, renderTransactionPicker, setupTransactionPicker } from "./transaction-picker";
 import { matchesTransactionSearch, matchingSearchMonths } from "./transaction-search";
 import { createTransaction, editTransaction, expenseTransactionWallets, transactionCategories, transactionWallets } from "./transactions";
+import { MAX_RECEIPT_BYTES, RECEIPT_TYPES } from "./receipt-validation";
 
 type DashboardViewState = {
   selectedMonth: number;
@@ -37,6 +38,7 @@ export class Dashboard {
   private cleanupDashboard: (() => void) | null = null;
   private canWrite = false;
   private voidEnabled = false;
+  private receiptsEnabled = false;
   private active = false;
   private saving = false;
   private sync: LedgerSync<LedgerSnapshot> | null = null;
@@ -61,6 +63,7 @@ export class Dashboard {
     this.transactions = snapshot.transactions;
     this.canWrite = snapshot.canWrite;
     this.voidEnabled = snapshot.voidEnabled;
+    this.receiptsEnabled = snapshot.receiptsEnabled === true;
   }
 
   private async save(action: LedgerAction, payload: Record<string, unknown>, form: HTMLFormElement, modal: HTMLDialogElement): Promise<boolean> {
@@ -81,6 +84,8 @@ export class Dashboard {
     submit.textContent = "Saving…";
     const close = modal.querySelector<HTMLButtonElement>(".edit-modal__close")!;
     close.disabled = true;
+    const editKind = modal.querySelector<HTMLElement>(".edit-kind");
+    if (editKind) editKind.inert = true;
     const preventCancel = (event: Event): void => event.preventDefault();
     modal.addEventListener("cancel", preventCancel);
     try {
@@ -103,6 +108,7 @@ export class Dashboard {
       form.removeAttribute("aria-busy");
       submit.textContent = previousLabel;
       close.disabled = false;
+      if (editKind) editKind.inert = false;
       modal.removeEventListener("cancel", preventCancel);
     }
   }
@@ -137,7 +143,8 @@ export class Dashboard {
       )),
       (snapshot) => {
         if (JSON.stringify(snapshot) === JSON.stringify({
-          canWrite: this.canWrite, voidEnabled: this.voidEnabled, wallets: this.wallets, transactions: this.transactions,
+          canWrite: this.canWrite, voidEnabled: this.voidEnabled, receiptsEnabled: this.receiptsEnabled,
+          wallets: this.wallets, transactions: this.transactions,
         })) return;
         const viewState = this.captureViewState?.();
         this.setSnapshot(snapshot);
@@ -216,7 +223,7 @@ export class Dashboard {
         <nav class="top-nav">
           <img class="top-nav__logo" src="${asset("assets/logo_cut_red.png")}" alt="ICpEP-MMCL" />
           ${renderSocialLinks("top-nav__social")}
-          <button class="button button--primary" type="button" id="logout-btn">${this.mockMode ? "Reset mock" : "Log out"}</button>
+          <button class="button button--primary" type="button" id="logout-btn">Log out</button>
         </nav>
         <div class="grand-total-card">
           <div class="gradient-bg">
@@ -359,6 +366,11 @@ export class Dashboard {
             <h2 id="edit-modal-title">Edit transaction</h2>
             <button class="edit-modal__close" type="button" aria-label="Close edit dialog">×</button>
           </div>
+          ${this.receiptsEnabled ? `
+          <div class="edit-kind" role="group" aria-label="What to edit" data-selection="amount">
+            <button type="button" class="edit-kind__option" id="edit-kind-amount" aria-pressed="true">Amount</button>
+            <button type="button" class="edit-kind__option" id="edit-kind-receipt" aria-pressed="false">Receipt</button>
+          </div>` : ""}
           <form class="account-form" id="edit-form">
             <div class="account-form__field">
               <label for="edit-amount">New total</label>
@@ -375,6 +387,29 @@ export class Dashboard {
             <p class="account-form__error" role="alert" hidden></p>
             <button class="button button--primary" type="submit">Save edit</button>
           </form>
+          <form class="account-form" id="receipt-form" hidden>
+            <div class="account-form__field" id="receipt-file-field">
+              <span class="receipt-file-label">Receipt file</span>
+              <input id="receipt-file" class="receipt-file-input" type="file"
+                accept="image/jpeg,image/png,image/webp,application/pdf" aria-label="Receipt file" aria-describedby="receipt-file-hint" />
+              <label class="receipt-dropzone" id="receipt-dropzone" for="receipt-file">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 16V4m-4 4 4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+                </svg>
+                <span>Drag and drop a receipt, or <strong>browse files</strong></span>
+                <small id="receipt-file-name" aria-live="polite">No file selected</small>
+              </label>
+              <span class="account-form__hint" id="receipt-file-hint">JPEG, PNG, WebP or PDF, up to 10 MB.</span>
+            </div>
+            <div class="account-form__field" id="receipt-reason-field" hidden>
+              <label for="receipt-reason">Reason for change</label>
+              <input id="receipt-reason" type="text" maxlength="500" placeholder="e.g. Replaced an incorrect receipt" />
+            </div>
+            <p class="account-form__hint">The previous receipt is kept in Drive. This change appears in edit history.</p>
+            ${this.mockMode ? '<p class="account-form__hint">Mock mode: files stay in memory and are not uploaded to Google Drive.</p>' : ""}
+            <p class="account-form__error" role="alert" hidden></p>
+            <button class="button button--primary" type="submit">Save receipt</button>
+          </form>
         </dialog>
         <dialog class="edit-modal" id="transaction-actions-modal" aria-labelledby="transaction-actions-title">
           <div class="edit-modal__header">
@@ -383,7 +418,7 @@ export class Dashboard {
           </div>
           <div class="transaction-actions">
             <button class="transaction-actions__option" type="button" id="action-edit">
-              <span><strong>Edit transaction</strong><small>Correct the amount and add a reason</small></span><span aria-hidden="true">›</span>
+              <span><strong>Edit transaction</strong><small>${this.receiptsEnabled ? "Correct the amount or manage a receipt" : "Correct the amount and add a reason"}</small></span><span aria-hidden="true">›</span>
             </button>
             <button class="transaction-actions__option transaction-actions__option--void" type="button" id="action-void">
               <span><strong>Void transaction</strong><small>Mark an entry as recorded by mistake</small></span><span aria-hidden="true">›</span>
@@ -621,6 +656,11 @@ export class Dashboard {
                           </div>
                         </div>
                         ${renderTransactionVoid(t)}
+                        ${this.receiptsEnabled && t.hasReceipt ? `
+                          <div class="tx-item__receipts">
+                            <button type="button" class="tx-receipt-button" data-receipt-action="view" data-transaction-id="${escapeHtml(t.id)}">View receipt</button>
+                          </div>
+                        ` : ""}
                         <div class="tx-item__history">
                           ${renderTransactionHistory(t)}
                         </div>
@@ -1649,9 +1689,138 @@ const toggleType = (filter: string): void => {
     const voidAmount = this.root.querySelector<HTMLInputElement>("#void-amount")!;
     const voidReason = this.root.querySelector<HTMLInputElement>("#void-reason")!;
     const voidError = voidForm.querySelector<HTMLElement>(".account-form__error")!;
+    const receiptForm = this.root.querySelector<HTMLFormElement>("#receipt-form")!;
+    const editKind = this.root.querySelector<HTMLElement>(".edit-kind");
+    const editKindAmount = this.root.querySelector<HTMLButtonElement>("#edit-kind-amount");
+    const editKindReceipt = this.root.querySelector<HTMLButtonElement>("#edit-kind-receipt");
+    const receiptFile = this.root.querySelector<HTMLInputElement>("#receipt-file")!;
+    const receiptDropzone = this.root.querySelector<HTMLLabelElement>("#receipt-dropzone")!;
+    const receiptFileName = this.root.querySelector<HTMLElement>("#receipt-file-name")!;
+    const receiptReason = this.root.querySelector<HTMLInputElement>("#receipt-reason")!;
+    const receiptReasonField = this.root.querySelector<HTMLElement>("#receipt-reason-field")!;
+    const receiptError = receiptForm.querySelector<HTMLElement>(".account-form__error")!;
     let actionCard: HTMLElement | null = null;
     let editingTransactionId = "";
     let voidingTransaction: Transaction | null = null;
+    let receiptTransaction: Transaction | null = null;
+    let receiptRequestId = "";
+    let selectedReceiptFile: File | null = null;
+    const prepareReceipt = (transaction: Transaction): void => {
+      receiptTransaction = transaction;
+      receiptRequestId = crypto.randomUUID();
+      receiptForm.reset();
+      selectedReceiptFile = null;
+      receiptFileName.textContent = "No file selected";
+      receiptDropzone.classList.remove("is-dragging");
+      receiptReasonField.hidden = !transaction.hasReceipt;
+      receiptReason.required = transaction.hasReceipt === true;
+      receiptError.hidden = true;
+    };
+    const selectEditKind = (kind: "amount" | "receipt"): void => {
+      editForm.hidden = kind !== "amount";
+      receiptForm.hidden = kind !== "receipt";
+      if (editKind) editKind.dataset.selection = kind;
+      editKindAmount?.setAttribute("aria-pressed", String(kind === "amount"));
+      editKindReceipt?.setAttribute("aria-pressed", String(kind === "receipt"));
+    };
+    editKindAmount?.addEventListener("click", () => selectEditKind("amount"));
+    editKindReceipt?.addEventListener("click", () => selectEditKind("receipt"));
+    const selectReceiptFile = (file: File | null): void => {
+      receiptRequestId = crypto.randomUUID();
+      selectedReceiptFile = null;
+      receiptFileName.textContent = "No file selected";
+      receiptError.hidden = true;
+      if (!file) return;
+      if (!RECEIPT_TYPES.has(file.type) || file.size <= 0 || file.size > MAX_RECEIPT_BYTES) {
+        receiptFile.value = "";
+        receiptError.textContent = "Choose a JPEG, PNG, WebP or PDF receipt up to 10 MB.";
+        receiptError.hidden = false;
+        return;
+      }
+      selectedReceiptFile = file;
+      receiptFileName.textContent = file.name;
+    };
+    receiptFile.addEventListener("change", () => selectReceiptFile(receiptFile.files?.[0] ?? null));
+    receiptDropzone.addEventListener("dragover", (event) => {
+      if (!event.dataTransfer?.types.includes("Files")) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      receiptDropzone.classList.add("is-dragging");
+    });
+    receiptDropzone.addEventListener("dragleave", (event) => {
+      if (event.relatedTarget instanceof Node && receiptDropzone.contains(event.relatedTarget)) return;
+      receiptDropzone.classList.remove("is-dragging");
+    });
+    receiptDropzone.addEventListener("drop", (event) => {
+      event.preventDefault();
+      receiptDropzone.classList.remove("is-dragging");
+      const files = event.dataTransfer?.files;
+      receiptFile.value = "";
+      if (!files || files.length !== 1) {
+        selectReceiptFile(null);
+        receiptError.textContent = "Drop one receipt file.";
+        receiptError.hidden = false;
+        return;
+      }
+      selectReceiptFile(files[0]);
+    });
+    receiptForm.addEventListener("input", () => {
+      receiptRequestId = crypto.randomUUID();
+      receiptError.hidden = true;
+    });
+    receiptForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!receiptTransaction || !this.canWrite || this.saving) return;
+      const file = selectedReceiptFile;
+      const reason = receiptReason.value.trim();
+      if (!file) {
+        receiptError.textContent = "Select a receipt file.";
+        receiptError.hidden = false;
+        return;
+      }
+      if (receiptTransaction.hasReceipt && !reason) {
+        receiptError.textContent = "Enter a reason for changing the receipt.";
+        receiptError.hidden = false;
+        return;
+      }
+      const transaction = receiptTransaction;
+      const input = { file, reason };
+      this.saving = true;
+      this.sync?.request();
+      receiptForm.inert = true;
+      receiptForm.setAttribute("aria-busy", "true");
+      const submit = receiptForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      const close = editModal.querySelector<HTMLButtonElement>(".edit-modal__close")!;
+      submit.textContent = "Saving…";
+      close.disabled = true;
+      if (editKind) editKind.inert = true;
+      const preventCancel = (cancel: Event): void => cancel.preventDefault();
+      editModal.addEventListener("cancel", preventCancel);
+      try {
+        const snapshot = await this.ledger.setReceipt(receiptRequestId, transaction.id, input);
+        if (!this.active || !editModal.isConnected) return;
+        this.setSnapshot(snapshot);
+        editModal.close();
+        this.cleanupDashboard?.();
+        this.cleanupDashboard = null;
+        this.renderDashboard(transaction.date);
+        showToast("Receipt saved.", "info");
+      } catch (error) {
+        if (!(error instanceof LedgerRequestError)) console.error("Could not save the receipt.", error);
+        if (this.active && editModal.isConnected) {
+          showToast(error instanceof LedgerRequestError ? error.message :
+            "Could not confirm the receipt. Retry without changing the form.", "error", editModal);
+        }
+      } finally {
+        this.saving = false;
+        receiptForm.inert = false;
+        receiptForm.removeAttribute("aria-busy");
+        submit.textContent = "Save receipt";
+        close.disabled = false;
+        if (editKind) editKind.inert = false;
+        editModal.removeEventListener("cancel", preventCancel);
+      }
+    });
     const openEditModal = (card: HTMLElement): void => {
       const transaction = this.transactions.find((item) => item.id === card.dataset.transactionId);
       if (!transaction || transaction.void) {
@@ -1660,6 +1829,8 @@ const toggleType = (filter: string): void => {
       }
       editingTransactionId = transaction.id;
       editForm.reset();
+      prepareReceipt(transaction);
+      selectEditKind("amount");
       editAmount.value = String(transaction.amount);
       editError.hidden = true;
       this.root.querySelector<HTMLElement>("#edit-modal-title")!.textContent = `Edit ${transaction.description}`;
@@ -1845,7 +2016,7 @@ const toggleType = (filter: string): void => {
           if (
             !event.isPrimary ||
             (event.pointerType === "mouse" && event.button !== 0) ||
-            (event.target instanceof Element && event.target.closest("summary"))
+            (event.target instanceof Element && event.target.closest("summary, button, a"))
           ) {
             return;
           }
@@ -1902,6 +2073,27 @@ const toggleType = (filter: string): void => {
     });
     list.addEventListener("click", (event) => {
       if (event.target instanceof Element) {
+        const receiptButton = event.target.closest<HTMLButtonElement>(".tx-receipt-button");
+        if (receiptButton) {
+          const transaction = this.transactions.find((entry) => entry.id === receiptButton.dataset.transactionId);
+          if (!transaction) {
+            showToast("The transaction could not be found.", "error");
+          } else if (receiptButton.dataset.receiptAction === "view") {
+            receiptButton.disabled = true;
+            void this.ledger.getReceipt(transaction.id, receiptButton.dataset.receiptVersionId).then(({ blob, name }) => {
+              const url = URL.createObjectURL(blob);
+              const anchor = document.createElement("a");
+              anchor.href = url;
+              anchor.download = name;
+              anchor.click();
+              window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+            }).catch((error: unknown) => {
+              if (!(error instanceof LedgerRequestError)) console.error("Could not open the receipt.", error);
+              showToast(error instanceof LedgerRequestError ? error.message : "Could not open the receipt.", "error");
+            }).finally(() => { receiptButton.disabled = false; });
+          }
+          return;
+        }
         const button = event.target.closest<HTMLElement>(".tx-date-add");
         const date = button?.closest<HTMLElement>(".tx-date-section")?.dataset.date;
         if (date) {

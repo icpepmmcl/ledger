@@ -61,6 +61,28 @@ test("parses void metadata and requires explicit backend support", () => {
   }), /invalid text/);
 });
 
+test("parses receipt capability and audit entries without changing older snapshots", () => {
+  assert.equal(parseLedgerSnapshot(response).receiptsEnabled, false);
+  const snapshot = parseLedgerSnapshot({
+    ...response, receiptsEnabled: true,
+    transactions: [{
+      ...response.transactions[0], hasReceipt: true,
+      editHistory: [{
+        description: "Receipt added", amount: 10, kind: "receipt", receiptVersionId: "42", createdAt: "2026-12-24T00:00:00Z",
+        createdBy: "editor", createdByPosition: "Auditor",
+      }],
+    }],
+  });
+  assert.equal(snapshot.receiptsEnabled, true);
+  assert.equal(snapshot.transactions[0].hasReceipt, true);
+  assert.equal(snapshot.transactions[0].editHistory[0].kind, "receipt");
+  assert.equal(snapshot.transactions[0].editHistory[0].receiptVersionId, "42");
+  assert.throws(() => parseLedgerSnapshot({ ...response, receiptsEnabled: "yes" }), /receipt capability/);
+  assert.throws(() => parseLedgerSnapshot({
+    ...response, transactions: [{ ...response.transactions[0], hasReceipt: "yes" }],
+  }), /receipt information/);
+});
+
 test("sends a void request with its concurrency guards", async () => {
   let submitted: Record<string, unknown> | undefined;
   const client = createClient("https://example.supabase.co", "public-key", {
@@ -76,6 +98,34 @@ test("sends a void request with its concurrency guards", async () => {
     p_request_id: "request", p_action: "void_transaction",
     p_payload: { transactionId: "transaction", reason: "Duplicate", expectedAmount: 10, expectedEditCount: 1 },
   });
+});
+
+test("sends receipts to the Edge Function and downloads the returned file", async () => {
+  const calls: FormData[] = [];
+  const client = createClient("https://example.supabase.co", "public-key", {
+    global: { fetch: async (input, init) => {
+      if (String(input).includes("/functions/v1/ledger-receipts")) {
+        const form = init?.body as FormData;
+        calls.push(form);
+        if (form.get("action") === "view") {
+          return new Response("%PDF-example", {
+            headers: { "Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename*=UTF-8''receipt.pdf" },
+          });
+        }
+        return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json" } });
+      }
+      return new Response(JSON.stringify(response), { headers: { "Content-Type": "application/json" } });
+    } },
+  });
+  const ledger = new SupabaseLedger(client);
+  const file = new File(["%PDF-example"], "receipt.pdf", { type: "application/pdf" });
+  await ledger.setReceipt("request", "transaction", { file, reason: "Correction" });
+  assert.equal(calls[0].get("action"), "upload");
+  assert.equal(calls[0].get("reason"), "Correction");
+  const receipt = await ledger.getReceipt("transaction", "42");
+  assert.equal(calls[1].get("versionId"), "42");
+  assert.equal(receipt.name, "receipt.pdf");
+  assert.equal(await receipt.blob.text(), "%PDF-example");
 });
 
 test("surfaces database validation errors without treating them as successful writes", async () => {

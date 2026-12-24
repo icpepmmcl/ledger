@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { transitionWithLoader } from "./loading";
 import { dismissErrorToasts, showToast } from "./notifications";
-import { asset, GRADIENT_URL, renderSocialLinks } from "./shared-ui";
+import { asset, GRADIENT_URL, renderSiteFooter, renderSiteHeader, renderSocialLinks } from "./shared-ui";
 import { signInWithUsername } from "./username-auth";
 
 export function renderSignInGate(
@@ -11,13 +11,26 @@ export function renderSignInGate(
 ): void {
   document.documentElement.classList.add("login-active");
   root.innerHTML = `
-    <main class="signin-gate">
-      <div class="signin-gate__content">
-        <h1>Public Ledger</h1>
-        <p class="signin-gate__message">The public ledger is still in development. Please check back soon.</p>
-        <p class="signin-gate__officer">Are you an officer? <button class="signin-gate__link" type="button" id="signin-btn" ${onSignIn ? "" : "disabled"}>Sign in</button></p>
-      </div>
-    </main>
+    <div class="public-ledger">
+      <video
+        class="signin-gate__background"
+        src="${GRADIENT_URL}"
+        aria-hidden="true"
+        autoplay
+        muted
+        loop
+        playsinline
+      ></video>
+      ${renderSiteHeader()}
+      <main class="signin-gate">
+        <div class="signin-gate__content">
+          <h1>Public Ledger</h1>
+          <p class="signin-gate__message">The public ledger is still in development. Please check back soon.</p>
+          <p class="signin-gate__officer">Are you an officer? <button class="signin-gate__link" type="button" id="signin-btn" ${onSignIn ? "" : "disabled"}>Sign in</button></p>
+        </div>
+      </main>
+      ${renderSiteFooter()}
+    </div>
   `;
 
   if (message) {
@@ -34,8 +47,10 @@ export function renderLogin(
   root: HTMLDivElement,
   client: SupabaseClient | null,
   message: string | null,
+  onMockSignIn?: () => Promise<void>,
 ): void {
   document.documentElement.classList.add("login-active");
+  const canSignIn = client !== null || onMockSignIn !== undefined;
   root.innerHTML = `
     <main class="login-layout">
       <section class="login-brand" aria-label="ICpEP-MMCL Ledger">
@@ -79,12 +94,13 @@ export function renderLogin(
       <section class="login-content">
         <div class="login-content__inner">
           <h2>Sign in</h2>
+          ${onMockSignIn ? '<p>Mock sign-in: enter any username and password. Do not use real credentials.</p>' : ""}
           <form id="login-form" class="login-form">
             <label for="username">Username</label>
-            <input id="username" name="username" type="text" autocomplete="username" required ${client ? "" : "disabled"} />
+            <input id="username" name="username" type="text" autocomplete="${onMockSignIn ? "off" : "username"}" required ${canSignIn ? "" : "disabled"} />
             <label for="password">Password</label>
-            <input id="password" name="password" type="password" autocomplete="current-password" required ${client ? "" : "disabled"} />
-            <button class="button button--primary button--wide" type="submit" ${client ? "" : "disabled"}>
+            <input id="password" name="password" type="password" autocomplete="${onMockSignIn ? "off" : "current-password"}" required ${canSignIn ? "" : "disabled"} />
+            <button class="button button--primary button--wide" type="submit" ${canSignIn ? "" : "disabled"}>
               <span class="button__spinner" aria-hidden="true"></span>
               <span class="button__label">Sign in</span>
             </button>
@@ -100,7 +116,7 @@ export function renderLogin(
   }
 
   const form = root.querySelector<HTMLFormElement>("#login-form");
-  if (!form || !client) {
+  if (!form || !canSignIn) {
     return;
   }
 
@@ -116,6 +132,19 @@ export function renderLogin(
 
     dismissErrorToasts();
     setSubmitting(button, true);
+    if (onMockSignIn) {
+      try {
+        await onMockSignIn();
+      } catch (error) {
+        console.error("Could not load the mock ledger.", error);
+        showToast("Could not load the mock ledger. Please try again.", "error");
+        setSubmitting(button, false);
+      }
+      return;
+    }
+    if (!client) {
+      throw new Error("The sign-in client is missing.");
+    }
     try {
       const { error } = await signInWithUsername(client.auth, username, password);
       if (error) {

@@ -69,6 +69,20 @@ test("does not display history when there are no edits", () => {
   assert.equal(renderTransactionHistory({ ...transaction, editHistory: [] }), "");
 });
 
+test("shows receipt edits without displaying a zero-value financial adjustment", () => {
+  const history = renderTransactionHistory({
+    ...transaction,
+    editHistory: [
+      { description: "Receipt added", amount: 5000, kind: "receipt", receiptVersionId: "42", createdByPosition: "Auditor" },
+      { description: "Additional dues", amount: 5500 },
+    ],
+  });
+  assert.match(history, /Receipt added/);
+  assert.match(history, /By Auditor/);
+  assert.match(history, /data-receipt-version-id="42"/);
+  assert.deepEqual(historyAmounts(history), [`₱${(5000).toLocaleString()}`, `+ ₱${(500).toLocaleString()}`]);
+});
+
 test("escapes edit reasons and computes decimal changes in cents", () => {
   const history = renderTransactionHistory({
     ...transaction,

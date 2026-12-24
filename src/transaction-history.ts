@@ -2,6 +2,8 @@ import { escapeHtml } from "./accounts.ts";
 
 export type TransactionEdit = {
   description: string;
+  kind?: "amount" | "receipt";
+  receiptVersionId?: string;
   // Amount after this edit, not the adjustment itself.
   amount: number;
   createdAt?: string;
@@ -34,6 +36,7 @@ export type Transaction = {
   createdAt?: string;
   createdByPosition?: string;
   editHistory: TransactionEdit[];
+  hasReceipt?: boolean;
   void?: TransactionVoid;
 };
 
@@ -85,7 +88,9 @@ export function renderTransactionHistory(transaction: Transaction): string {
                   ${entry.createdAt ? `<small>${new Date(entry.createdAt).toLocaleString()}</small>` : ""}
                   ${entry.createdByPosition ? `<small>By ${escapeHtml(entry.createdByPosition)}</small>` : ""}
                 </span>
-                <span class="tx-item__history-amount ${transaction.type}">${formatHistoryAmount(entry.amount, index === 0)}</span>
+                ${entry.kind === "receipt"
+                  ? entry.receiptVersionId ? `<button type="button" class="tx-receipt-button" data-receipt-action="view" data-transaction-id="${escapeHtml(transaction.id)}" data-receipt-version-id="${escapeHtml(entry.receiptVersionId)}">View receipt</button>` : ""
+                  : `<span class="tx-item__history-amount ${transaction.type}">${formatHistoryAmount(entry.amount, index === 0)}</span>`}
               </div>
             `,
           )

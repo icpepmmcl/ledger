@@ -5,15 +5,20 @@ import type { Transaction, TransactionEdit } from "./transaction-history.ts";
 export type LedgerSnapshot = {
   canWrite: boolean;
   voidEnabled: boolean;
+  receiptsEnabled?: boolean;
   wallets: Wallet[];
   transactions: Transaction[];
 };
 
 export type LedgerAction = "create_account" | "add_wallet" | "create_transaction" | "edit_transaction" | "void_transaction";
 
+export type ReceiptInput = { file: File; reason?: string };
+
 export interface Ledger {
   load(): Promise<LedgerSnapshot>;
   apply(requestId: string, action: LedgerAction, payload: Record<string, unknown>): Promise<LedgerSnapshot>;
+  setReceipt(requestId: string, transactionId: string, input: ReceiptInput): Promise<LedgerSnapshot>;
+  getReceipt(transactionId: string, versionId?: string): Promise<{ blob: Blob; name: string }>;
   watch(onChange: () => void, onConnected: () => void, onError: (error: unknown) => void): () => void;
 }
 
@@ -39,12 +44,19 @@ function amount(value: unknown): number {
 
 function parseEdit(value: unknown): TransactionEdit {
   const entry = object(value);
+  if (entry.kind !== undefined && entry.kind !== "amount" && entry.kind !== "receipt") {
+    throw new Error("The ledger response contains an invalid edit type.");
+  }
+  if (entry.kind === "receipt" && (typeof entry.receiptVersionId !== "string" || !/^[1-9]\d{0,18}$/.test(entry.receiptVersionId))) {
+    throw new Error("The ledger response contains an invalid receipt version.");
+  }
   return {
     description: text(entry.description),
     amount: amount(entry.amount),
     createdAt: text(entry.createdAt),
     createdBy: text(entry.createdBy),
     createdByPosition: text(entry.createdByPosition),
+    ...(entry.kind === "receipt" ? { kind: "receipt" as const, receiptVersionId: text(entry.receiptVersionId) } : {}),
   };
 }
 
@@ -55,6 +67,9 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
   }
   if (data.voidEnabled !== undefined && typeof data.voidEnabled !== "boolean") {
     throw new Error("The ledger response contains invalid void capability.");
+  }
+  if (data.receiptsEnabled !== undefined && typeof data.receiptsEnabled !== "boolean") {
+    throw new Error("The ledger response contains invalid receipt capability.");
   }
   const wallets = data.wallets.map((value): Wallet => {
     const wallet = object(value);
@@ -88,6 +103,10 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
       createdByPosition: text(entry.createdByPosition),
       editHistory: entry.editHistory.map(parseEdit),
     };
+    if (entry.hasReceipt !== undefined && typeof entry.hasReceipt !== "boolean") {
+      throw new Error("The ledger response contains invalid receipt information.");
+    }
+    if (entry.hasReceipt === true) transaction.hasReceipt = true;
     if (entry.void !== undefined && entry.void !== null) {
       const voidEntry = object(entry.void);
       transaction.void = {
@@ -120,7 +139,10 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
   if (new Set(transactions.map((transaction) => transaction.id)).size !== transactions.length) {
     throw new Error("The ledger response contains duplicate transactions.");
   }
-  return { canWrite: data.canWrite, voidEnabled: data.voidEnabled === true, wallets, transactions };
+  return {
+    canWrite: data.canWrite, voidEnabled: data.voidEnabled === true,
+    receiptsEnabled: data.receiptsEnabled === true, wallets, transactions,
+  };
 }
 
 export class LedgerRequestError extends Error {
@@ -155,6 +177,68 @@ export class SupabaseLedger {
     } finally {
       clearTimeout(timeout);
     }
+  }
+
+  private async receiptRequest(form: FormData): Promise<{ data: unknown; response?: Response }> {
+    const { data, error, response } = await this.client.functions.invoke("ledger-receipts", { body: form, timeout: 60_000 });
+    if (error) {
+      let message = "Could not confirm the receipt. Retry without changing the form.";
+      if (response) {
+        try {
+          const body: unknown = await response.json();
+          if (typeof body === "object" && body !== null && "error" in body && typeof body.error === "string") {
+            message = body.error;
+          }
+        } catch (parseError) {
+          console.error("Could not read the receipt service error.", parseError);
+        }
+      } else {
+        console.error("Could not reach the receipt service.", error);
+      }
+      throw new LedgerRequestError(message, !response || response.status >= 500);
+    }
+    return { data, response };
+  }
+
+  async setReceipt(requestId: string, transactionId: string, input: ReceiptInput): Promise<LedgerSnapshot> {
+    const form = new FormData();
+    form.set("action", "upload");
+    form.set("requestId", requestId);
+    form.set("transactionId", transactionId);
+    if (input.reason) form.set("reason", input.reason);
+    form.set("file", input.file);
+    const { data } = await this.receiptRequest(form);
+    if (typeof data !== "object" || data === null || !("ok" in data) || data.ok !== true) {
+      throw new LedgerRequestError("Could not confirm the receipt. Retry without changing the form.", true);
+    }
+    try {
+      return await this.load();
+    } catch (error) {
+      console.error("Could not refresh the ledger after saving the receipt.", error);
+      throw new LedgerRequestError("Could not confirm the receipt. Retry without changing the form.", true);
+    }
+  }
+
+  async getReceipt(transactionId: string, versionId?: string): Promise<{ blob: Blob; name: string }> {
+    const form = new FormData();
+    form.set("action", "view");
+    form.set("transactionId", transactionId);
+    if (versionId) form.set("versionId", versionId);
+    const { data, response } = await this.receiptRequest(form);
+    if (!(data instanceof Blob)) throw new LedgerRequestError("The receipt response is invalid.", false);
+    const disposition = response?.headers.get("Content-Disposition") ?? "";
+    const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+    if (!encoded) throw new LedgerRequestError("The receipt filename is missing.", false);
+    let name: string;
+    try {
+      name = decodeURIComponent(encoded);
+    } catch {
+      throw new LedgerRequestError("The receipt filename is invalid.", false);
+    }
+    if (!name || name.includes("/") || name.includes("\\")) {
+      throw new LedgerRequestError("The receipt filename is invalid.", false);
+    }
+    return { blob: data, name };
   }
 
   watch(onChange: () => void, onConnected: () => void, onError: (error: unknown) => void): () => void {

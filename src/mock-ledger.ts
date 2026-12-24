@@ -1,9 +1,10 @@
 import { addAccountWallet, createAccount, type Wallet } from "./accounts.ts";
 import type { Catalog } from "./catalog.ts";
-import { LedgerRequestError, type Ledger, type LedgerAction, type LedgerSnapshot } from "./ledger-api.ts";
+import { LedgerRequestError, type Ledger, type LedgerAction, type LedgerSnapshot, type ReceiptInput } from "./ledger-api.ts";
 import { EARLIEST_LEDGER_DATE, ledgerToday, monthDates, monthIndex } from "./transaction-calendar.ts";
 import type { Transaction } from "./transaction-history.ts";
 import { createInitialBalanceTransactions, createTransaction, editTransaction, type TransactionInput } from "./transactions.ts";
+import { MAX_RECEIPT_BYTES, receiptType } from "./receipt-validation.ts";
 
 export const mockCatalog: Catalog = {
   positions: ["Treasurer", "Auditor", "Secretary"],
@@ -80,6 +81,8 @@ function validateHistory(snapshot: LedgerSnapshot): Map<string, number> {
 export class MockLedger implements Ledger {
   private snapshot: LedgerSnapshot;
   private readonly requests = new Map<string, { signature: string; snapshot: LedgerSnapshot }>();
+  private readonly receipts = new Map<string, { blob: Blob; name: string }>();
+  private readonly receiptVersions = new Map<string, { transactionId: string; receipt: { blob: Blob; name: string } }>();
 
   constructor() {
     const today = ledgerToday();
@@ -91,13 +94,58 @@ export class MockLedger implements Ledger {
       amount: 100, initialAmount: 100, category: "Sample", wallet: wallet.name, walletId: wallet.id, editHistory: [],
     });
     this.snapshot = {
-      canWrite: true, voidEnabled: true, wallets: [wallet],
+      canWrite: true, voidEnabled: true, receiptsEnabled: true, wallets: [wallet],
       transactions: [...openingTransactions([{ ...wallet, balance: 900 }], openingDate), sampleIncome],
     };
   }
 
   async load(): Promise<LedgerSnapshot> {
     return structuredClone(this.snapshot);
+  }
+
+  async setReceipt(requestId: string, transactionId: string, input: ReceiptInput): Promise<LedgerSnapshot> {
+    const file = input.file;
+    if (!file.name.trim() || [...file.name].length > 255 || file.size <= 0 || file.size > MAX_RECEIPT_BYTES) {
+      return fail("Choose a JPEG, PNG, WebP or PDF receipt up to 10 MB.");
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (receiptType(bytes) !== file.type) return fail("The receipt file type does not match its contents.");
+    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
+      .map((value) => value.toString(16).padStart(2, "0")).join("");
+    const details = JSON.stringify([file.name, file.type, hash]);
+    const receipt = { blob: file, name: file.name };
+    const reason = input.reason?.trim() ?? "";
+    if (reason.length > 500) return fail("The receipt reason is too long.");
+    const signature = JSON.stringify(["set_receipt", transactionId, details, reason]);
+    const previous = this.requests.get(requestId);
+    if (previous) {
+      if (previous.signature !== signature) return fail("This mock request ID was already used for a different change.");
+      return structuredClone(previous.snapshot);
+    }
+    const next = structuredClone(this.snapshot);
+    const transaction = next.transactions.find((entry) => entry.id === transactionId);
+    if (!transaction || transaction.void) return fail("The transaction was not found or is voided.");
+    if (transaction.hasReceipt && !reason) return fail("Enter a reason for changing the receipt.");
+    const versionId = crypto.randomUUID();
+    transaction.editHistory.push({
+      description: transaction.hasReceipt ? `Receipt changed: ${reason}` : "Receipt added",
+      kind: "receipt", receiptVersionId: versionId, amount: transaction.amount, createdAt: new Date().toISOString(),
+      createdBy: "mock-officer", createdByPosition: "Mock officer",
+    });
+    transaction.hasReceipt = true;
+    this.snapshot = next;
+    this.receipts.set(transactionId, receipt);
+    this.receiptVersions.set(versionId, { transactionId, receipt });
+    this.requests.set(requestId, { signature, snapshot: structuredClone(next) });
+    return structuredClone(next);
+  }
+
+  async getReceipt(transactionId: string, versionId?: string): Promise<{ blob: Blob; name: string }> {
+    const version = versionId ? this.receiptVersions.get(versionId) : undefined;
+    const receipt = versionId ? (version?.transactionId === transactionId ? version.receipt : undefined)
+      : this.receipts.get(transactionId);
+    if (!receipt) return fail("The receipt was not found.");
+    return receipt;
   }
 
   watch(_onChange: () => void, onConnected: () => void, _onError: (error: unknown) => void): () => void {
