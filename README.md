@@ -44,7 +44,10 @@ You need access to a Supabase project and a provisioned officer account.
 - Enable email/password sign-in in Supabase Auth. The app has no sign-up form; disable public sign-ups in Supabase and create officer users as an administrator.
 - The app trims and lowercases the entered username, then appends `.invalid` to form the email sent to Supabase Auth. Create and confirm the user with that resulting email and a password. This synthetic address cannot receive confirmation or password-reset emails.
 - The project must provide active officer positions and wallet types. The signed-in role needs permission to read them under the database's access policies. An active wallet named `Cash` is required.
-- Database setup is maintained outside this repository. Ask the project administrator for access and setup details.
+- The database schema is not included in this repository and must be provisioned separately. Before deploying, an administrator must set up the ledger backend, including the snapshot and mutation functions used by the app, and configure its access policies.
+- An administrator manages a trusted mapping from officer users to roles outside the app. A missing role must not prevent a signed-in officer from reading the detailed ledger; it must not grant editing access.
+- Configure the backend to let every signed-in officer read detailed records. Only users in the administrator-managed editor assignment list may create accounts and wallets, record transactions, or edit transactions. The backend must enforce these permissions independently of the interface.
+- Configure a private Supabase Realtime Broadcast channel named `ledger-updates`, with a `changed` event emitted after successful ledger writes. Allow authenticated officers to receive this channel through Realtime authorization. The event must not contain ledger data; the app reloads the protected snapshot. The database trigger and policy are managed separately from this repository.
 
 Set these variable names in `.env`:
 
@@ -57,9 +60,17 @@ The browser can see these values. Never put a Supabase secret or `service_role` 
 
 ## How it works
 
-The app starts in `src/main.ts` and uses Supabase Auth for sign-in. After sign-in, `src/ledger-app.ts` loads the active position and wallet lists through `src/catalog.ts` and opens the dashboard.
+The app starts in `src/main.ts` and uses Supabase Auth for officer sign-in. After sign-in, it loads the catalogs and the detailed ledger from Supabase. The backend supplies the officer's editing permission, which controls whether write actions are shown.
 
-The dashboard keeps accounts, balances, transactions, categories, and edit history in browser memory. Transaction functions validate changes and update that temporary state. Supabase does not store the financial records.
+The intended public ledger is readable without signing in and will also be available to officers. Receipts belong to the detailed ledger and are intended for signed-in officers only. Neither the public ledger nor receipt uploads have been implemented yet.
+
+Accounts, wallets, transactions, and edit history are stored in Supabase. Database functions authorize writes and apply each change atomically. Wallet balances are derived from transactions; a change is rejected if it would make a balance negative at any point in date and recorded order. Transactions and edits record the authenticated user and their officer position.
+
+A newly provisioned ledger cannot recover records held only in an earlier browser session. Preserve any temporary data before reloading or deploying. If a network failure leaves a save unconfirmed, retry the same form unchanged in the same session; after reloading, verify the ledger before entering it again.
+
+Ledger dates use the Asia/Manila timezone. Month navigation reaches the earliest recorded transaction. Date-range filters allow dates from the first through the last transaction and show only days with transactions.
+
+The dashboard refreshes after a ledger-change notification and after reconnecting. Updates wait until an open form or menu is closed, so unsaved input is not discarded. If live updates disconnect or a refresh fails, the app shows a warning; failed refreshes are retried.
 
 ## Folder guide
 
@@ -76,7 +87,7 @@ The dashboard keeps accounts, balances, transactions, categories, and edit histo
 
 An authorized Supabase administrator can manage the lists in the project's Table Editor. The app shows active entries ordered by `sort_order`, then name. Keep `Cash` active. Names must be nonempty, trimmed, unique ignoring case, and must not contain `|`.
 
-Changes appear when the dashboard starts again. Refreshing or signing out clears the temporary ledger, so do not do this with data you need to keep.
+Changes appear when the dashboard starts again. Reload to see changes made by other officers.
 
 ### Use the ledger
 
@@ -93,10 +104,8 @@ The GitHub Actions workflow runs tests and builds before deploying to GitHub Pag
 
 ## Known limits and common problems
 
-- **Data is temporary.** Refreshing or signing out erases accounts, balances, transactions, categories, and edit history. Do not use the prototype for financial records you need to keep.
-- Client-side balance checks and edit history are not tamper-proof. **Planned:** persistent financial records with server-side validation and authorization.
-- The public ledger is still in development.
+- The public ledger and receipt uploads are still in development; detailed records are intended only for signed-in officers.
 - If sign-in is unavailable, check the environment variables and restart the server. If sign-in fails, check the provisioned account and Supabase Auth settings.
-- If the ledger cannot load, check the connection, catalog data, and database access policies. Select **Try again** after fixing the issue.
+- If the ledger cannot load, check the connection, backend setup, catalog data, and database access policies. Select **Try again** after fixing the issue. If editing controls are missing for an authorized officer, check the user-to-role mapping.
 - A position account is hidden when all its wallet balances are zero. Expenses and transfers cannot exceed the source wallet balance.
 - Catalog changes are not pushed into an already open dashboard session.

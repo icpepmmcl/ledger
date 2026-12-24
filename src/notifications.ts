@@ -96,3 +96,9 @@ export function dismissErrorToasts(): void {
     .forEach((toast) => toast.dispatchEvent(new Event("toast:dismiss")));
 }
 
+export function dismissToast(message: string): void {
+  document.querySelectorAll<HTMLElement>(".toast").forEach((toast) => {
+    if (toast.dataset.message === message) toast.dispatchEvent(new Event("toast:dismiss"));
+  });
+}
+

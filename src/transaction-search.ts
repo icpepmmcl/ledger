@@ -1,6 +1,33 @@
 import type { Wallet } from "./accounts.ts";
-import { firstAvailableMonth, formatDateLabel, monthIndex } from "./transaction-calendar.ts";
-import { formatTransactionAmount, type Transaction } from "./transaction-history.ts";
+import { formatDateLabel, monthIndex } from "./transaction-calendar.ts";
+import { formatHistoryAmount, formatTransactionAmount, transactionHistoryEntries, type Transaction } from "./transaction-history.ts";
+
+export function matchesTransactionSearch(transaction: Transaction, rawTerm: string): boolean {
+  const history = transactionHistoryEntries(transaction);
+  const historyText = history.length === 0 ? [] : [
+    "Edit history",
+    String(history.length),
+    ...history.flatMap((entry, index) => [
+      entry.description,
+      entry.createdAt ? new Date(entry.createdAt).toLocaleString() : "",
+      entry.createdByPosition ? `By ${entry.createdByPosition}` : "",
+      formatHistoryAmount(entry.amount, index === 0),
+    ]),
+  ];
+  const searchableText = [
+    transaction.date,
+    formatDateLabel(transaction.date),
+    transaction.description,
+    transaction.createdByPosition ? `Recorded by ${transaction.createdByPosition}` : "",
+    transaction.category?.toLocaleLowerCase() === "initial balance" ? "" : transaction.category,
+    formatTransactionAmount(transaction.type, transaction.amount),
+    transaction.type === "transfer"
+      ? `from ${transaction.fromWallet ?? ""} to ${transaction.toWallet ?? ""}`
+      : `${transaction.type === "income" ? "to" : "from"} ${transaction.wallet ?? ""}`,
+    ...historyText,
+  ].filter(Boolean).join(" ").toLocaleLowerCase();
+  return searchableText.includes(rawTerm.toLocaleLowerCase());
+}
 
 export function matchingSearchMonths(
   transactions: readonly Transaction[],
@@ -11,31 +38,24 @@ export function matchingSearchMonths(
   rawTerm: string,
   today: Date,
 ): number[] {
-  const term = rawTerm.toLocaleLowerCase();
   const months = new Set<number>();
   for (const transaction of transactions) {
     if (activeTypes.size > 0 && !activeTypes.has(transaction.type)) continue;
-    const walletNames = [transaction.wallet, transaction.fromWallet, transaction.toWallet]
-      .filter((name): name is string => Boolean(name));
-    const transactionPositions = walletNames
-      .map((name) => wallets.find((wallet) => wallet.name === name)?.position)
+    const walletReferences = [
+      [transaction.walletId, transaction.wallet],
+      [transaction.fromWalletId, transaction.fromWallet],
+      [transaction.toWalletId, transaction.toWallet],
+    ];
+    const transactionPositions = walletReferences
+      .filter(([id, name]) => id || name)
+      .map(([id, name]) => wallets.find((wallet) => id ? wallet.id === id : wallet.name === name)?.position)
       .filter((position): position is string => Boolean(position));
     if (selected.size !== positions.length &&
         !transactionPositions.some((position) => selected.has(position))) continue;
-    const historyText = transaction.editHistory.map((edit) => `${edit.description} ${edit.amount}`).join(" ");
-    const searchableText = [
-      transaction.date,
-      formatDateLabel(transaction.date),
-      transaction.description,
-      transaction.category,
-      formatTransactionAmount(transaction.type, transaction.amount),
-      ...walletNames,
-      historyText,
-    ].filter(Boolean).join(" ").toLocaleLowerCase();
-    if (!searchableText.includes(term)) continue;
+    if (!matchesTransactionSearch(transaction, rawTerm)) continue;
     const [year, month] = transaction.date.split("-").map(Number);
     const monthNumber = year * 12 + month - 1;
-    if (monthNumber >= firstAvailableMonth(today) && monthNumber <= monthIndex(today)) {
+    if (monthNumber <= monthIndex(today)) {
       months.add(monthNumber);
     }
   }

@@ -5,6 +5,8 @@ export type TransactionEdit = {
   // Amount after this edit, not the adjustment itself.
   amount: number;
   createdAt?: string;
+  createdBy?: string;
+  createdByPosition?: string;
 };
 
 export type Transaction = {
@@ -16,8 +18,14 @@ export type Transaction = {
   description: string;
   category?: string;
   wallet?: string;
+  walletId?: string;
   fromWallet?: string;
+  fromWalletId?: string;
   toWallet?: string;
+  toWalletId?: string;
+  createdBy?: string;
+  createdAt?: string;
+  createdByPosition?: string;
   editHistory: TransactionEdit[];
 };
 
@@ -26,12 +34,12 @@ export function formatTransactionAmount(type: Transaction["type"], amount: numbe
   return `${sign} ₱${amount.toLocaleString()}`;
 }
 
-export function renderTransactionHistory(transaction: Transaction): string {
+export function transactionHistoryEntries(transaction: Transaction): TransactionEdit[] {
   if (transaction.editHistory.length === 0) {
-    return "";
+    return [];
   }
 
-  const entries = [
+  return [
     { description: "Initial amount", amount: transaction.initialAmount, createdAt: undefined },
     ...transaction.editHistory.map((edit, index) => {
       const previousAmount = index === 0
@@ -40,6 +48,16 @@ export function renderTransactionHistory(transaction: Transaction): string {
       return { ...edit, amount: (Math.round(edit.amount * 100) - Math.round(previousAmount * 100)) / 100 };
     }),
   ];
+}
+
+export function formatHistoryAmount(amount: number, initial: boolean): string {
+  const sign = initial ? "" : amount > 0 ? "+ " : amount < 0 ? "- " : "";
+  return `${sign}₱${Math.abs(amount).toLocaleString()}`;
+}
+
+export function renderTransactionHistory(transaction: Transaction): string {
+  const entries = transactionHistoryEntries(transaction);
+  if (entries.length === 0) return "";
 
   return `
     <span class="tx-item__history-line" aria-hidden="true"></span>
@@ -57,8 +75,9 @@ export function renderTransactionHistory(transaction: Transaction): string {
                 <span class="tx-item__history-description">
                   ${escapeHtml(entry.description)}
                   ${entry.createdAt ? `<small>${new Date(entry.createdAt).toLocaleString()}</small>` : ""}
+                  ${entry.createdByPosition ? `<small>By ${escapeHtml(entry.createdByPosition)}</small>` : ""}
                 </span>
-                <span class="tx-item__history-amount ${transaction.type}">${index === 0 ? "" : entry.amount > 0 ? "+ " : entry.amount < 0 ? "- " : ""}₱${Math.abs(entry.amount).toLocaleString()}</span>
+                <span class="tx-item__history-amount ${transaction.type}">${formatHistoryAmount(entry.amount, index === 0)}</span>
               </div>
             `,
           )

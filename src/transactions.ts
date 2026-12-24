@@ -67,9 +67,10 @@ export function editTransaction(
   if (!Number.isSafeInteger(previousCents)) return { error: "The transaction amount is invalid." };
   if (cents === previousCents) return { error: "Enter a total different from the current amount." };
   const sourceName = transaction.type === "transfer" ? transaction.fromWallet : transaction.wallet;
-  const source = wallets.find((wallet) => wallet.name === sourceName);
+  const sourceId = transaction.type === "transfer" ? transaction.fromWalletId : transaction.walletId;
+  const source = wallets.find((wallet) => sourceId ? wallet.id === sourceId : wallet.name === sourceName);
   const destination = transaction.type === "transfer"
-    ? wallets.find((wallet) => wallet.name === transaction.toWallet)
+    ? wallets.find((wallet) => transaction.toWalletId ? wallet.id === transaction.toWalletId : wallet.name === transaction.toWallet)
     : undefined;
   if (!source || (transaction.type === "transfer" && (!destination || destination.id === source.id))) {
     return { error: "The transaction wallets could not be found." };

@@ -39,15 +39,15 @@ export function renderLogin(
   root.innerHTML = `
     <main class="login-layout">
       <section class="login-brand" aria-label="ICpEP-MMCL Ledger">
-        <iframe
+        <video
           class="login-brand__background"
           src="${GRADIENT_URL}"
-          title="Gradient by Backgrounds Supply"
           aria-hidden="true"
-          tabindex="-1"
-          loading="lazy"
-          allow="fullscreen"
-        ></iframe>
+          autoplay
+          muted
+          loop
+          playsinline
+        ></video>
         <a
           class="login-brand__identity"
           href="https://icpepmmcl.github.io/"

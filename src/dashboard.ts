@@ -1,32 +1,189 @@
 import { addAccountWallet, availableAccountPositions, createAccount, escapeHtml, visibleAccountPositions, ZERO_BALANCE_ERROR, type Wallet } from "./accounts";
 import type { Catalog } from "./catalog";
+import { LedgerRequestError, type LedgerAction, type LedgerSnapshot, type SupabaseLedger } from "./ledger-api";
+import { LedgerSync } from "./ledger-sync";
 import { prefersReducedMotion, tabular } from "./loading";
-import { showToast } from "./notifications";
+import { dismissToast, showToast } from "./notifications";
 import { asset, GRADIENT_URL, renderSocialLinks } from "./shared-ui";
-import { firstAvailableMonth, formatDateLabel, monthDates, monthIndex, monthLabel, rangeDates } from "./transaction-calendar";
+import { firstAvailableMonth, formatDateLabel, ledgerToday, millisecondsUntilLedgerTomorrow, monthDates, monthIndex, monthLabel, rangeDates, transactionDateBounds } from "./transaction-calendar";
 import { formatTransactionAmount, renderTransactionHistory, type Transaction } from "./transaction-history";
 import { createPickerPopup, renderTransactionPicker, setupTransactionPicker } from "./transaction-picker";
-import { matchingSearchMonths } from "./transaction-search";
-import { createInitialBalanceTransactions, createTransaction, editTransaction, expenseTransactionWallets, transactionCategories, transactionWallets } from "./transactions";
+import { matchesTransactionSearch, matchingSearchMonths } from "./transaction-search";
+import { createTransaction, editTransaction, expenseTransactionWallets, transactionCategories, transactionWallets } from "./transactions";
+
+type DashboardViewState = {
+  selectedMonth: number;
+  selectedPositions: string[] | null;
+  activeTypes: string[];
+  activeSearch: string;
+  searchValue: string;
+  dateFrom: string;
+  dateTo: string;
+  collapsed: boolean;
+  openDates: Record<string, boolean>;
+  scrollX: number;
+  scrollY: number;
+  dashboardScroll: number;
+  focusSelector: string | null;
+  selection: [number, number] | null;
+};
+
+const LIVE_ERROR = "Live updates are disconnected. The ledger may be out of date.";
+const REFRESH_ERROR = "Could not refresh the ledger. Retrying automatically.";
 
 export class Dashboard {
   private wallets: Wallet[] = [];
   private transactions: Transaction[] = [];
   private cleanupDashboard: (() => void) | null = null;
+  private canWrite = false;
+  private active = false;
+  private saving = false;
+  private sync: LedgerSync<LedgerSnapshot> | null = null;
+  private stopWatching: (() => void) | null = null;
+  private cleanupSync: (() => void) | null = null;
+  private captureViewState: (() => DashboardViewState) | null = null;
+  private readonly requestIds = new Map<string, string>();
 
-  constructor(private readonly root: HTMLDivElement, private readonly onSignOut: () => Promise<void>, private readonly catalog: Catalog) {}
+  constructor(
+    private readonly root: HTMLDivElement,
+    private readonly onSignOut: () => Promise<void>,
+    private readonly catalog: Catalog,
+    private readonly ledger: SupabaseLedger,
+    snapshot: LedgerSnapshot,
+  ) {
+    this.setSnapshot(snapshot);
+  }
+
+  private setSnapshot(snapshot: LedgerSnapshot): void {
+    this.wallets = snapshot.wallets;
+    this.transactions = snapshot.transactions;
+    this.canWrite = snapshot.canWrite;
+  }
+
+  private async save(action: LedgerAction, payload: Record<string, unknown>, form: HTMLFormElement, modal: HTMLDialogElement): Promise<boolean> {
+    if (this.saving) return false;
+    if (!this.canWrite) {
+      showToast("Your officer position cannot change the ledger.", "error", modal);
+      return false;
+    }
+    const signature = JSON.stringify([action, payload]);
+    const requestId = this.requestIds.get(signature) ?? crypto.randomUUID();
+    this.requestIds.set(signature, requestId);
+    this.saving = true;
+    this.sync?.request();
+    form.inert = true;
+    form.setAttribute("aria-busy", "true");
+    const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    const previousLabel = submit.textContent;
+    submit.textContent = "Saving…";
+    const close = modal.querySelector<HTMLButtonElement>(".edit-modal__close")!;
+    close.disabled = true;
+    const preventCancel = (event: Event): void => event.preventDefault();
+    modal.addEventListener("cancel", preventCancel);
+    try {
+      const snapshot = await this.ledger.apply(requestId, action, payload);
+      this.requestIds.delete(signature);
+      if (!this.active || !modal.isConnected) return false;
+      this.setSnapshot(snapshot);
+      return true;
+    } catch (error) {
+      if (!(error instanceof LedgerRequestError)) console.error("Could not confirm the ledger change.", error);
+      if (this.active && modal.isConnected) {
+        showToast(error instanceof LedgerRequestError
+          ? error.message
+          : "Could not confirm the change. Retry without changing the form.", "error", modal);
+      }
+      return false;
+    } finally {
+      this.saving = false;
+      form.inert = false;
+      form.removeAttribute("aria-busy");
+      submit.textContent = previousLabel;
+      close.disabled = false;
+      modal.removeEventListener("cancel", preventCancel);
+    }
+  }
 
   render(): void {
-    this.destroy();
+    this.cleanupDashboard?.();
+    this.active = true;
     this.renderDashboard();
+    if (!this.sync) this.startSync();
   }
 
   destroy(): void {
+    this.active = false;
     this.cleanupDashboard?.();
     this.cleanupDashboard = null;
+    this.captureViewState = null;
+    this.sync?.stop();
+    this.sync = null;
+    this.stopWatching?.();
+    this.stopWatching = null;
+    this.cleanupSync?.();
+    this.cleanupSync = null;
+    dismissToast(LIVE_ERROR);
+    dismissToast(REFRESH_ERROR);
   }
 
-  private renderDashboard(initialDate?: string): void {
+  private startSync(): void {
+    const sync = new LedgerSync(
+      () => this.ledger.load(),
+      () => !this.active || this.saving || Boolean(this.root.querySelector(
+        "dialog[open], .fab-menu.is-open, #tx-date-picker:not([hidden]), .account-card__menu:not([hidden])",
+      )),
+      (snapshot) => {
+        if (JSON.stringify(snapshot) === JSON.stringify({
+          canWrite: this.canWrite, wallets: this.wallets, transactions: this.transactions,
+        })) return;
+        const viewState = this.captureViewState?.();
+        this.setSnapshot(snapshot);
+        this.cleanupDashboard?.();
+        this.renderDashboard(undefined, viewState);
+      },
+      (error) => {
+        console.error("Could not refresh the ledger.", error);
+        showToast(REFRESH_ERROR, "error");
+      },
+      () => dismissToast(REFRESH_ERROR),
+    );
+    this.sync = sync;
+    this.stopWatching = this.ledger.watch(
+      () => {
+        const modal = this.root.querySelector<HTMLDialogElement>("dialog[open]");
+        if (modal && !this.saving) {
+          showToast("The ledger changed. This form will stay open; updates appear after you close it.", "info", modal);
+        }
+        sync.request();
+      },
+      () => {
+        dismissToast(LIVE_ERROR);
+        sync.request();
+      },
+      (error) => {
+        console.error("Ledger live updates disconnected.", error);
+        showToast(LIVE_ERROR, "error");
+      },
+    );
+    const resume = (): void => queueMicrotask(() => sync.resume());
+    const refreshVisible = (): void => {
+      if (!document.hidden) sync.request();
+    };
+    document.addEventListener("click", resume);
+    document.addEventListener("keydown", resume);
+    document.addEventListener("close", resume, true);
+    document.addEventListener("visibilitychange", refreshVisible);
+    window.addEventListener("online", refreshVisible);
+    this.cleanupSync = () => {
+      document.removeEventListener("click", resume);
+      document.removeEventListener("keydown", resume);
+      document.removeEventListener("close", resume, true);
+      document.removeEventListener("visibilitychange", refreshVisible);
+      window.removeEventListener("online", refreshVisible);
+    };
+  }
+
+  private renderDashboard(initialDate?: string, viewState?: DashboardViewState): void {
     document.documentElement.classList.remove("login-active");
     const grandTotal = this.wallets.reduce((sum, w) => sum + w.balance, 0);
     const visiblePositions = visibleAccountPositions(this.wallets);
@@ -38,15 +195,19 @@ export class Dashboard {
         (acc[transaction.date] = acc[transaction.date] || []).push(transaction);
         return acc;
       }, {} as Record<string, Transaction[]>);
-    const today = new Date();
-    const currentMonth = monthIndex(today);
-    let selectedMonth = initialDate
+    const transactionsById = new Map(this.transactions.map((transaction) => [transaction.id, transaction]));
+    let today = ledgerToday();
+    let currentMonth = monthIndex(today);
+    let selectedMonth = viewState?.selectedMonth ?? (initialDate
       ? Number(initialDate.slice(0, 4)) * 12 + Number(initialDate.slice(5, 7)) - 1
-      : currentMonth;
-    const todayKey = monthDates(currentMonth, today)[0];
+      : currentMonth);
+    let todayKey = monthDates(currentMonth, today)[0];
+    const transactionDates = Object.keys(transactionsByDate);
+    const dateBounds = transactionDateBounds(transactionDates);
+    const dateBoundsAttributes = dateBounds ? `min="${escapeHtml(dateBounds.min)}" max="${escapeHtml(dateBounds.max)}"` : "";
 
     this.root.innerHTML = `
-      <div class="dashboard">
+      <div class="dashboard${this.canWrite ? "" : " dashboard--readonly"}">
         <nav class="top-nav">
           <img class="top-nav__logo" src="${asset("assets/logo_cut_red.png")}" alt="ICpEP-MMCL" />
           ${renderSocialLinks("top-nav__social")}
@@ -54,13 +215,15 @@ export class Dashboard {
         </nav>
         <div class="grand-total-card">
           <div class="gradient-bg">
-            <iframe
-              class="gradient-bg__iframe"
+            <video
+              class="gradient-bg__video"
               src="${GRADIENT_URL}"
-              title="Gradient"
               aria-hidden="true"
-              loading="lazy"
-            ></iframe>
+              autoplay
+              muted
+              loop
+              playsinline
+            ></video>
           </div>
           <div class="grand-total-card__content">
             <div class="grand-total__label">Grand Total</div>
@@ -87,7 +250,7 @@ export class Dashboard {
                 <path d="M3 9h18M7 15h4" />
               </svg>
               <p class="empty-state__title">No accounts yet</p>
-              <p class="empty-state__hint">Add an account with the + button to get started.</p>
+              <p class="empty-state__hint">${this.canWrite ? "Add an account with the + button to get started." : "No accounts have been recorded."}</p>
             </div>
             `
               : ""}
@@ -137,8 +300,8 @@ export class Dashboard {
               </div>
               <button class="tx-collapse-toggle" type="button" id="tx-collapse-toggle" aria-pressed="false">Collapse all</button>
               <div class="tx-date-picker" id="tx-date-picker" hidden>
-                <label>From<input type="date" id="tx-date-from" /></label>
-                <label>To<input type="date" id="tx-date-to" /></label>
+                <label>From<input type="date" id="tx-date-from" ${dateBoundsAttributes} /></label>
+                <label>To<input type="date" id="tx-date-to" ${dateBoundsAttributes} /></label>
                 <button type="button" id="tx-date-clear">Clear</button>
               </div>
             </div>
@@ -255,7 +418,7 @@ export class Dashboard {
         <dialog class="edit-modal" id="manage-wallet-modal" aria-labelledby="manage-wallet-title">
           <div class="edit-modal__header">
             <h2 id="manage-wallet-title">Manage wallets</h2>
-            <button class="edit-modal__close" type="button" aria-label="Close manage wallets dialog" autofocus>×</button>
+            <button class="edit-modal__close" type="button" aria-label="Close manage wallets dialog">×</button>
           </div>
           <form class="account-form" id="manage-wallet-form">
             <div class="manage-wallet__current">
@@ -310,7 +473,7 @@ export class Dashboard {
               </div>
               <div class="account-form__field">
                 <label for="transaction-date">Date</label>
-                <input id="transaction-date" type="date" min="${Math.floor(firstAvailableMonth(today) / 12)}-${String(firstAvailableMonth(today) % 12 + 1).padStart(2, "0")}-01" max="${todayKey}" required />
+                <input id="transaction-date" type="date" max="${todayKey}" required />
               </div>
               <div class="account-form__field" id="transaction-category-field">
                 <label for="transaction-category">Category</label>
@@ -349,6 +512,9 @@ export class Dashboard {
         const txs = transactionsByDate[date] ?? [];
         const title = `<span class="tx-date-heading">${date === todayKey ? '<span class="tx-date-today">Today</span>' : ""}<span class="tx-date-title">${formatDateLabel(date)}</span></span>`;
         if (txs.length === 0) {
+          if (!this.canWrite) {
+            return `<div class="tx-date-section" data-date="${date}"><div class="tx-date-header">${title}<span class="tx-date-line"></span></div></div>`;
+          }
           return `
             <div class="tx-date-section" data-date="${date}">
               <button class="tx-date-header tx-date-add" type="button" aria-label="Add transaction for ${formatDateLabel(date)}">
@@ -378,9 +544,9 @@ export class Dashboard {
                         type="button"
                         aria-label="Add edit history for ${escapeHtml(t.description)}"
                       >Edit</button>
-                      <div class="tx-item" role="group" aria-label="${escapeHtml(t.description)}. Drag left to add edit history" data-transaction-id="${escapeHtml(t.id)}" data-type="${t.type}" data-positions="${[t.wallet, t.fromWallet, t.toWallet]
-                        .filter((name): name is string => Boolean(name))
-                        .map((name) => this.wallets.find((w) => w.name === name)?.position ?? "")
+                      <div class="tx-item" role="group" aria-label="${escapeHtml(t.description)}${this.canWrite ? ". Drag left to add edit history" : ""}" data-transaction-id="${escapeHtml(t.id)}" data-type="${t.type}" data-positions="${[[t.walletId, t.wallet], [t.fromWalletId, t.fromWallet], [t.toWalletId, t.toWallet]]
+                        .filter(([id, name]) => id || name)
+                        .map(([id, name]) => this.wallets.find((w) => id ? w.id === id : w.name === name)?.position ?? "")
                         .filter(Boolean)
                         .filter((position, index, all) => all.indexOf(position) === index)
                         .map(escapeHtml)
@@ -392,6 +558,7 @@ export class Dashboard {
                           <div class="tx-item__main">
                             ${t.category && t.category.toLocaleLowerCase() !== "initial balance" ? `<span class="tx-item__category">${escapeHtml(t.category)}</span>` : ""}
                             <p class="tx-item__desc">${escapeHtml(t.description)}</p>
+                            ${t.createdByPosition ? `<small class="tx-item__recorded-by">Recorded by ${escapeHtml(t.createdByPosition)}</small>` : ""}
                           </div>
                           <div class="tx-item__details">
                             <p class="tx-item__amount ${t.type}">${formatTransactionAmount(t.type, t.amount)}</p>
@@ -622,7 +789,7 @@ export class Dashboard {
     });
     accountModal.querySelector<HTMLButtonElement>(".edit-modal__close")!.addEventListener("click", () => accountModal.close());
     accountModal.addEventListener("click", (event) => {
-      if (event.target === accountModal) accountModal.close();
+      if (event.target === accountModal && !this.saving) accountModal.close();
     });
     accountModal.addEventListener("close", () => {
       closeWalletPicker();
@@ -634,7 +801,7 @@ export class Dashboard {
       accountModal.querySelectorAll<HTMLElement>(".toast--error")
         .forEach((toast) => toast.dispatchEvent(new Event("toast:dismiss")));
     });
-    accountForm.addEventListener("submit", (event) => {
+    accountForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       const amounts = [...accountWallets.querySelectorAll<HTMLElement>("[data-wallet-type]")].flatMap((row) => {
         const type = row.dataset.walletType;
@@ -656,15 +823,7 @@ export class Dashboard {
         }
         return;
       }
-      const createdWallets = result.wallets.filter((wallet) =>
-        wallet.position.toLocaleLowerCase() === selectedPosition.toLocaleLowerCase(),
-      );
-      const initialTransactions = createInitialBalanceTransactions(
-        createdWallets,
-        accountInitialDate,
-      );
-      this.wallets = result.wallets;
-      this.transactions.push(...initialTransactions);
+      if (!await this.save("create_account", { position: selectedPosition, date: accountInitialDate, amounts }, accountForm, accountModal)) return;
       accountModal.close();
       this.render();
       showToast("Account created.", "info");
@@ -807,10 +966,10 @@ export class Dashboard {
     });
     manageModal.querySelector<HTMLButtonElement>(".edit-modal__close")!.addEventListener("click", () => manageModal.close());
     manageModal.addEventListener("click", (event) => {
-      if (event.target === manageModal) manageModal.close();
+      if (event.target === manageModal && !this.saving) manageModal.close();
     });
     manageModal.addEventListener("close", closeManageOptions);
-    manageForm.addEventListener("submit", (event) => {
+    manageForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       const type = walletTypes.find((entry) => entry.toLocaleLowerCase() === manageSearch.value.trim().toLocaleLowerCase());
       if (!type) {
@@ -824,8 +983,7 @@ export class Dashboard {
         manageError.hidden = false;
         return;
       }
-      this.wallets = result.wallets;
-      this.transactions.push(...createInitialBalanceTransactions([result.wallet], todayKey));
+      if (!await this.save("add_wallet", { position: managedPosition, type, balance: manageBalance.valueAsNumber, date: todayKey }, manageForm, manageModal)) return;
       manageModal.close();
       this.render();
       showToast("Wallet added.", "info");
@@ -985,12 +1143,12 @@ export class Dashboard {
       updateTransactionType();
       setTransactionStep(1, false);
       transactionModal.showModal();
-      transactionTitle.focus();
+      if (!window.matchMedia("(pointer: coarse)").matches) transactionTitle.focus();
     };
     transactionBack.addEventListener("click", () => setTransactionStep(1));
     transactionModal.querySelector<HTMLButtonElement>(".edit-modal__close")!.addEventListener("click", () => transactionModal.close());
     transactionModal.addEventListener("click", (event) => {
-      if (event.target === transactionModal) transactionModal.close();
+      if (event.target === transactionModal && !this.saving) transactionModal.close();
     });
     transactionModal.addEventListener("close", () => {
       closeCategories();
@@ -1004,7 +1162,7 @@ export class Dashboard {
       transactionModal.querySelectorAll<HTMLElement>(".toast--error")
         .forEach((toast) => toast.dispatchEvent(new Event("toast:dismiss")));
     });
-    transactionForm.addEventListener("submit", (event) => {
+    transactionForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (transactionStep === 1) {
         if (validateTransactionDetails()) setTransactionStep(2);
@@ -1025,7 +1183,7 @@ export class Dashboard {
         transactionDestination.focus();
         return;
       }
-      const result = createTransaction(this.wallets, this.transactions, {
+      const input = {
         id: crypto.randomUUID(),
         date: transactionDate.value,
         type: transactionType,
@@ -1034,14 +1192,15 @@ export class Dashboard {
         category: transactionCategory.value,
         walletId: transactionWallet.value(),
         toWalletId: transactionDestination.value(),
-      });
+      };
+      const result = createTransaction(this.wallets, this.transactions, input);
       if (result.error !== undefined) {
         showToast(result.error, "error", transactionModal);
         return;
       }
       const date = transactionDate.value;
-      this.wallets = result.wallets;
-      this.transactions.push(result.transaction);
+      const { id: _id, ...payload } = input;
+      if (!await this.save("create_transaction", payload, transactionForm, transactionModal)) return;
       transactionModal.close();
       this.cleanupDashboard?.();
       this.cleanupDashboard = null;
@@ -1065,7 +1224,7 @@ export class Dashboard {
           setPositionListOpen(false);
           accountError.hidden = true;
           accountModal.showModal();
-          if (availablePositions.length > 0) accountPosition.focus();
+          if (availablePositions.length > 0 && !window.matchMedia("(pointer: coarse)").matches) accountPosition.focus();
         } else if (action.dataset.type === "income" || action.dataset.type === "expense" || action.dataset.type === "transfer") {
           openTransaction(action.dataset.type, date);
         }
@@ -1087,6 +1246,8 @@ export class Dashboard {
     const datePicker = this.root.querySelector<HTMLElement>("#tx-date-picker");
     const dateFrom = this.root.querySelector<HTMLInputElement>("#tx-date-from");
     const dateTo = this.root.querySelector<HTMLInputElement>("#tx-date-to");
+    let acceptedDateFrom = "";
+    let acceptedDateTo = "";
     const dateClear = this.root.querySelector<HTMLButtonElement>("#tx-date-clear");
     const collapseToggle = this.root.querySelector<HTMLButtonElement>("#tx-collapse-toggle");
     const chips = this.root.querySelectorAll<HTMLElement>(".transactions__filters .filter-chip");
@@ -1104,9 +1265,55 @@ export class Dashboard {
     const emptyTitle = empty.querySelector<HTMLElement>(".empty-state__title")!;
     const emptyHint = empty.querySelector<HTMLElement>(".empty-state__hint")!;
     const clearBtn = empty.querySelector<HTMLButtonElement>(".empty-state__action")!;
-    let activeTypes = new Set<string>(); // empty means All
-    let selected = new Set(positions);
-    let activeSearch = "";
+    let activeTypes = new Set(viewState?.activeTypes ?? []); // empty means All
+    let selected = new Set(viewState?.selectedPositions === null || !viewState
+      ? positions
+      : viewState.selectedPositions.filter((position) => positions.includes(position)));
+    let activeSearch = viewState?.activeSearch ?? "";
+    if (viewState) {
+      if (search) search.value = viewState.searchValue;
+      if (dateFrom) dateFrom.value = acceptedDateFrom = viewState.dateFrom;
+      if (dateTo) dateTo.value = acceptedDateTo = viewState.dateTo;
+      collapseToggle?.setAttribute("aria-pressed", String(viewState.collapsed));
+      if (collapseToggle) collapseToggle.textContent = viewState.collapsed ? "Expand all" : "Collapse all";
+    }
+
+    this.captureViewState = () => {
+      const focused = document.activeElement;
+      let focusSelector: string | null = null;
+      if (focused instanceof HTMLElement && this.root.contains(focused)) {
+        if (focused.id) focusSelector = `#${CSS.escape(focused.id)}`;
+        else if (focused.matches(".account-card") && focused.dataset.position) {
+          focusSelector = `.account-card[data-position="${CSS.escape(focused.dataset.position)}"]`;
+        } else if (focused.matches(".filter-chip") && focused.dataset.filter) {
+          focusSelector = `.filter-chip[data-filter="${CSS.escape(focused.dataset.filter)}"]`;
+        } else if (focused.tagName === "BUTTON" && focused.getAttribute("aria-label")) {
+          const selector = `button[aria-label="${CSS.escape(focused.getAttribute("aria-label")!)}"]`;
+          if (this.root.querySelectorAll(selector).length === 1) focusSelector = selector;
+        }
+      }
+      const selection = focused === search && search?.selectionStart !== null && search?.selectionEnd !== null
+        && search?.selectionStart !== undefined && search?.selectionEnd !== undefined
+        ? [search.selectionStart, search.selectionEnd] as [number, number]
+        : null;
+      return {
+        selectedMonth,
+        selectedPositions: selected.size === positions.length ? null : [...selected],
+        activeTypes: [...activeTypes],
+        activeSearch,
+        searchValue: search?.value ?? "",
+        dateFrom: dateFrom?.value ?? "",
+        dateTo: dateTo?.value ?? "",
+        collapsed: collapseToggle?.getAttribute("aria-pressed") === "true",
+        openDates: Object.fromEntries([...list.querySelectorAll<HTMLDetailsElement>("details.tx-date-section")]
+          .map((section) => [section.dataset.date ?? "", section.open])),
+        scrollX: window.scrollX,
+        scrollY: window.scrollY,
+        dashboardScroll: this.root.querySelector<HTMLElement>(".dashboard")?.scrollTop ?? 0,
+        focusSelector,
+        selection,
+      };
+    };
 
     const searchMonthsFor = (rawTerm: string): number[] =>
       matchingSearchMonths(this.transactions, this.wallets, positions, selected, activeTypes, rawTerm, today);
@@ -1114,7 +1321,6 @@ export class Dashboard {
     // One place decides what shows, so search and filter work together.
     const applyFilters = (): void => {
       const rawTerm = activeSearch;
-      const term = rawTerm.toLocaleLowerCase();
       const sections = list.querySelectorAll<HTMLElement>(".tx-date-section");
       const rangeActive = Boolean(dateFrom?.value || dateTo?.value);
       const searchMonths = rawTerm && !rangeActive ? searchMonthsFor(rawTerm) : [];
@@ -1124,7 +1330,6 @@ export class Dashboard {
 
       sections.forEach((section) => {
         const date = section.dataset.date ?? "";
-        const dateLabel = formatDateLabel(date).toLocaleLowerCase();
         const matchesDateRange =
           (!dateFrom?.value || date >= dateFrom.value) &&
           (!dateTo?.value || date <= dateTo.value);
@@ -1133,11 +1338,8 @@ export class Dashboard {
         const entering: HTMLElement[] = [];
         items.forEach((item) => {
           const matchesType = activeTypes.size === 0 || activeTypes.has(item.dataset.type ?? "");
-          const matchesText =
-            term.length === 0 ||
-            (item.textContent?.toLocaleLowerCase() ?? "").includes(term) ||
-            dateLabel.includes(term) ||
-            date.includes(term);
+          const transaction = transactionsById.get(item.dataset.transactionId ?? "");
+          const matchesText = !rawTerm || (transaction !== undefined && matchesTransactionSearch(transaction, rawTerm));
           const matchesAccount =
             selected.size === positions.length ||
             (item.dataset.positions ?? "").split("|").some((position) => selected.has(position));
@@ -1187,7 +1389,7 @@ export class Dashboard {
       clearBtn.textContent = noneSelected ? "Select all accounts" : "Reset filters";
       if (hasNoTransactions) {
         emptyTitle.textContent = "No transactions yet";
-        emptyHint.textContent = visiblePositions.length === 0
+        emptyHint.textContent = !this.canWrite ? "No transactions have been recorded." : visiblePositions.length === 0
           ? "Create an account first to start adding transactions."
           : "Add a transaction with the + button to get started.";
       } else if (noneSelected) {
@@ -1198,7 +1400,7 @@ export class Dashboard {
         emptyHint.textContent = `Nothing matches “${rawTerm}”. Try a different search or filter.`;
       } else if (activeTypes.size > 0) {
         emptyTitle.textContent = `No ${[...activeTypes].join(" or ")} transactions`;
-        emptyHint.textContent = "Try another filter, or add one with the + button.";
+        emptyHint.textContent = this.canWrite ? "Try another filter, or add one with the + button." : "Try another filter.";
       } else if (dateFrom?.value || dateTo?.value) {
         emptyTitle.textContent = "No transactions in this date range";
         emptyHint.textContent = "Try another date range.";
@@ -1315,11 +1517,25 @@ const toggleType = (filter: string): void => {
       datePicker.hidden = !open;
       dateToggle.setAttribute("aria-expanded", String(open));
     });
-    dateFrom?.addEventListener("change", () => initializeMonth());
-    dateTo?.addEventListener("change", () => initializeMonth());
+    const updateDateRange = (input: HTMLInputElement, isFrom: boolean): void => {
+      if (!input.validity.valid) {
+        input.value = isFrom ? acceptedDateFrom : acceptedDateTo;
+        showToast(dateBounds
+          ? `Choose a date between ${formatDateLabel(dateBounds.min)} and ${formatDateLabel(dateBounds.max)}.`
+          : "Enter a valid date.", "error");
+        return;
+      }
+      if (isFrom) acceptedDateFrom = input.value;
+      else acceptedDateTo = input.value;
+      initializeMonth();
+    };
+    dateFrom?.addEventListener("change", () => updateDateRange(dateFrom, true));
+    dateTo?.addEventListener("change", () => updateDateRange(dateTo, false));
     dateClear?.addEventListener("click", () => {
       if (dateFrom) dateFrom.value = "";
       if (dateTo) dateTo.value = "";
+      acceptedDateFrom = "";
+      acceptedDateTo = "";
       initializeMonth();
       dateFrom?.focus();
     });
@@ -1357,6 +1573,8 @@ const toggleType = (filter: string): void => {
       activeSearch = "";
       if (dateFrom) dateFrom.value = "";
       if (dateTo) dateTo.value = "";
+      acceptedDateFrom = "";
+      acceptedDateTo = "";
       selected = new Set(positions);
       activeTypes = new Set();
       initializeMonth();
@@ -1384,16 +1602,16 @@ const toggleType = (filter: string): void => {
       editError.hidden = true;
       this.root.querySelector<HTMLElement>("#edit-modal-title")!.textContent = `Edit ${transaction.description}`;
       editModal.showModal();
-      editAmount.focus();
+      if (!window.matchMedia("(pointer: coarse)").matches) editAmount.focus();
     };
     editModal.querySelector<HTMLButtonElement>(".edit-modal__close")!.addEventListener("click", () => editModal.close());
     editModal.addEventListener("click", (event) => {
-      if (event.target === editModal) {
+      if (event.target === editModal && !this.saving) {
         editModal.close();
       }
     });
     editForm.addEventListener("input", () => { editError.hidden = true; });
-    editForm.addEventListener("submit", (event) => {
+    editForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       const transaction = this.transactions.find((item) => item.id === editingTransactionId);
       if (!transaction) {
@@ -1407,8 +1625,7 @@ const toggleType = (filter: string): void => {
         editError.hidden = false;
         return;
       }
-      this.wallets = result.wallets;
-      this.transactions = this.transactions.map((item) => item.id === transaction.id ? result.transaction : item);
+      if (!await this.save("edit_transaction", { transactionId: transaction.id, amount: editAmount.valueAsNumber, reason: editReason.value }, editForm, editModal)) return;
       editModal.close();
       this.cleanupDashboard?.();
       this.cleanupDashboard = null;
@@ -1427,6 +1644,11 @@ const toggleType = (filter: string): void => {
     this.cleanupDashboard = () => {
       cardObserver?.disconnect();
       document.removeEventListener("pointerdown", closeDatePickerOnOutsideClick);
+      document.removeEventListener("pointerdown", closeAccountMenuOnOutsideClick);
+      document.removeEventListener("visibilitychange", refreshToday);
+      window.removeEventListener("focus", refreshToday);
+      window.clearTimeout(dayTimer);
+      closeAccountMenus();
       walletPopup.close();
       positionPopup.close();
       managePopup.close();
@@ -1446,14 +1668,13 @@ const toggleType = (filter: string): void => {
       }
       pagination.hidden = this.transactions.length === 0 || rangeActive || (positions.length > 0 && selected.size === 0) ||
         (Boolean(rawTerm) && searchMonths.length <= 1);
-      const earliestTransaction = Object.keys(transactionsByDate).sort()[0];
       renderMonth(rangeActive
-        ? rangeDates(from, to, today, earliestTransaction)
+        ? rangeDates(from, to, today, transactionDates)
         : monthDates(selectedMonth, today));
       monthHeading.textContent = monthLabel(selectedMonth);
       previousMonth.disabled = rawTerm && !rangeActive
         ? !searchMonths.some((month) => month < selectedMonth)
-        : selectedMonth <= firstAvailableMonth(today);
+        : selectedMonth <= firstAvailableMonth(today, transactionDates);
       nextMonth.disabled = rawTerm && !rangeActive
         ? !searchMonths.some((month) => month > selectedMonth)
         : selectedMonth >= currentMonth;
@@ -1475,6 +1696,7 @@ const toggleType = (filter: string): void => {
         });
       });
       list.querySelectorAll<HTMLElement>(".tx-item-shell").forEach((shell) => {
+        if (!this.canWrite) return;
         const card = shell.querySelector<HTMLElement>(".tx-item");
         const action = shell.querySelector<HTMLButtonElement>(".tx-item__swipe-action");
         const hoverZone = shell.querySelector<HTMLElement>(".tx-item__hover-zone");
@@ -1582,7 +1804,7 @@ const toggleType = (filter: string): void => {
         }
         return;
       }
-      if (selectedMonth > firstAvailableMonth(today)) {
+      if (selectedMonth > firstAvailableMonth(today, transactionDates)) {
         selectedMonth -= 1;
         initializeMonth();
       }
@@ -1602,7 +1824,46 @@ const toggleType = (filter: string): void => {
         initializeMonth();
       }
     });
+    let dayTimer: number;
+    const refreshToday = (): void => {
+      window.clearTimeout(dayTimer);
+      const now = new Date();
+      const nextToday = ledgerToday(now);
+      const nextMonth = monthIndex(nextToday);
+      const nextTodayKey = monthDates(nextMonth, nextToday)[0];
+      if (nextTodayKey !== todayKey) {
+        const wasCurrentMonth = selectedMonth === currentMonth;
+        if (actionDate === todayKey) actionDate = nextTodayKey;
+        today = nextToday;
+        currentMonth = nextMonth;
+        todayKey = nextTodayKey;
+        transactionDate.max = todayKey;
+        if (wasCurrentMonth) selectedMonth = currentMonth;
+        initializeMonth();
+      }
+      dayTimer = window.setTimeout(refreshToday, millisecondsUntilLedgerTomorrow(now) + 100);
+    };
+    document.addEventListener("visibilitychange", refreshToday);
+    window.addEventListener("focus", refreshToday);
     initializeMonth();
+    if (viewState) {
+      syncTypes();
+      syncAccounts();
+      list.querySelectorAll<HTMLDetailsElement>("details.tx-date-section").forEach((section) => {
+        const open = viewState.openDates[section.dataset.date ?? ""];
+        if (open !== undefined) section.open = open;
+      });
+      this.root.querySelector<HTMLElement>(".dashboard")!.scrollTop = viewState.dashboardScroll;
+      window.scrollTo(viewState.scrollX, viewState.scrollY);
+      if (viewState.focusSelector) {
+        this.root.querySelector<HTMLElement>(viewState.focusSelector)?.focus({ preventScroll: true });
+        if (viewState.selection && document.activeElement === search) {
+          search?.setSelectionRange(...viewState.selection);
+        }
+      }
+    }
+    refreshToday();
+    queueMicrotask(() => this.sync?.resume());
   }
 
 }

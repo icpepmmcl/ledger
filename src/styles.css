@@ -111,6 +111,11 @@ html:has(.catalog-state) body {
   overscroll-behavior: none;
 }
 
+html:has(.dashboard),
+html:has(.dashboard) body {
+  overscroll-behavior-y: none;
+}
+
 html:has(:is(.edit-modal[open], .fab-menu.is-open)),
 body:has(:is(.edit-modal[open], .fab-menu.is-open)),
 .dashboard:has(:is(.edit-modal[open], .fab-menu.is-open)),
@@ -382,6 +387,7 @@ input:disabled {
   height: 100%;
   min-height: 280px;
   border: 0;
+  object-fit: cover;
   pointer-events: none;
 }
 
@@ -557,6 +563,21 @@ input:disabled {
   overflow: auto;
 }
 
+.dashboard--readonly .fab-menu,
+.dashboard--readonly .account-card__menu-toggle,
+.dashboard--readonly .tx-item__swipe-action,
+.dashboard--readonly .tx-item__drag-hint {
+  display: none;
+}
+
+.dashboard--readonly div.tx-date-header {
+  cursor: default;
+}
+
+.tx-item__recorded-by {
+  color: var(--color-muted);
+}
+
 .top-nav {
   position: sticky;
   top: 0;
@@ -615,11 +636,11 @@ input:disabled {
   overflow: hidden;
 }
 
-.gradient-bg__iframe {
+.gradient-bg__video {
   display: block;
   width: 100%;
   height: 100%;
-  border: 0;
+  object-fit: cover;
 }
 
 .grand-total-card__content {

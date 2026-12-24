@@ -2,6 +2,7 @@ import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { renderLogin, renderSignInGate } from "./auth-views";
 import { loadCatalog } from "./catalog";
 import { Dashboard } from "./dashboard";
+import { LedgerRequestError, SupabaseLedger } from "./ledger-api";
 import { transitionWithLoader } from "./loading";
 import { showToast } from "./notifications";
 
@@ -11,11 +12,14 @@ export class LedgerApp {
   private view: "signin" | "login" | "dashboard" = "signin";
   private dashboard: Dashboard | null = null;
   private catalogRequest = 0;
+  private readonly ledger: SupabaseLedger;
 
   constructor(
     private readonly root: HTMLDivElement,
     private readonly client: SupabaseClient,
-  ) {}
+  ) {
+    this.ledger = new SupabaseLedger(client);
+  }
 
   private ready = false;
 
@@ -75,11 +79,11 @@ export class LedgerApp {
   private async loadDashboard(): Promise<void> {
     const request = ++this.catalogRequest;
     document.documentElement.classList.remove("login-active");
-    this.root.innerHTML = `<main class="catalog-state"><div class="catalog-state__card"><p role="status">Loading wallets and officer positions…</p></div></main>`;
+    this.root.innerHTML = `<main class="catalog-state"><div class="catalog-state__card"><p role="status">Loading the ledger…</p></div></main>`;
     try {
-      const catalog = await loadCatalog(this.client);
+      const [catalog, snapshot] = await Promise.all([loadCatalog(this.client), this.ledger.load()]);
       if (request !== this.catalogRequest || !this.session || this.view !== "dashboard") return;
-      this.dashboard = new Dashboard(this.root, () => this.signOut(), catalog);
+      this.dashboard = new Dashboard(this.root, () => this.signOut(), catalog, this.ledger, snapshot);
       this.dashboard.render();
     } catch (error) {
       if (request !== this.catalogRequest || !this.session || this.view !== "dashboard") return;
@@ -88,7 +92,7 @@ export class LedgerApp {
         <main class="catalog-state">
           <div class="catalog-state__card">
             <h1>Oops! Couldn’t load the ledger.</h1>
-            <p role="alert">Something went wrong. Please try again.</p>
+            <p role="alert"></p>
             <div class="catalog-state__actions">
               <button class="button button--primary" id="catalog-retry" type="button">Try again</button>
               <button class="button catalog-state__logout" id="catalog-logout" type="button">Log out</button>
@@ -98,10 +102,12 @@ export class LedgerApp {
                 Are you a developer?
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
               </summary>
-              <p>The wallet and officer position lists could not be loaded from the database. Check the connection, migration, and access policies, then try again.</p>
+              <p>The ledger or catalogs could not be loaded. Check the connection, backend setup, and access policies, then try again.</p>
             </details>
           </div>
         </main>`;
+      this.root.querySelector<HTMLElement>('[role="alert"]')!.textContent =
+        error instanceof LedgerRequestError ? error.message : "Something went wrong. Please try again.";
       this.root.querySelector<HTMLButtonElement>("#catalog-retry")!.addEventListener("click", () => void this.loadDashboard());
       this.root.querySelector<HTMLButtonElement>("#catalog-logout")!.addEventListener("click", () => void this.signOut());
     }
