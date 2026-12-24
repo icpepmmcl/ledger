@@ -2,16 +2,24 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Wallet } from "./accounts.ts";
 import type { Transaction, TransactionEdit } from "./transaction-history.ts";
 import { receiptFilename } from "./receipt-validation.ts";
+import type { Collection } from "./collections.ts";
 
 export type LedgerSnapshot = {
   canWrite: boolean;
   voidEnabled: boolean;
   receiptsEnabled?: boolean;
+  collectionsEnabled?: boolean;
+  collectionGoalsOptional?: boolean;
+  collectionLifecycleEnabled?: boolean;
+  collections?: Collection[];
+  officerPosition?: string;
   wallets: Wallet[];
   transactions: Transaction[];
 };
 
-export type LedgerAction = "create_account" | "add_wallet" | "create_transaction" | "edit_transaction" | "void_transaction";
+export type LedgerAction = "create_account" | "add_wallet" | "create_transaction" | "edit_transaction" | "void_transaction"
+  | "create_collection" | "edit_collection" | "set_transaction_collection" | "create_collected_income"
+  | "set_collection_archived" | "delete_collection";
 
 export type ReceiptInput = { file: File; reason?: string };
 
@@ -72,6 +80,42 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
   if (data.receiptsEnabled !== undefined && typeof data.receiptsEnabled !== "boolean") {
     throw new Error("The ledger response contains invalid receipt capability.");
   }
+  if (data.collectionsEnabled !== undefined && typeof data.collectionsEnabled !== "boolean") {
+    throw new Error("The ledger response contains invalid collection capability.");
+  }
+  if (data.collectionGoalsOptional !== undefined && typeof data.collectionGoalsOptional !== "boolean") {
+    throw new Error("The ledger response contains invalid collection goal capability.");
+  }
+  if (data.collectionLifecycleEnabled !== undefined && typeof data.collectionLifecycleEnabled !== "boolean") {
+    throw new Error("The ledger response contains invalid collection lifecycle capability.");
+  }
+  if (data.officerPosition !== undefined && data.officerPosition !== null &&
+      (typeof data.officerPosition !== "string" || !data.officerPosition.trim())) {
+    throw new Error("The ledger response contains an invalid officer position.");
+  }
+  if (data.collectionsEnabled === true && !Array.isArray(data.collections)) {
+    throw new Error("The ledger response contains invalid collections.");
+  }
+  const collections: Collection[] = (data.collectionsEnabled === true ? data.collections as unknown[] : []).map((value) => {
+    const entry = object(value);
+    if (!Array.isArray(entry.editHistory)) throw new Error("The ledger response contains invalid collection history.");
+    const target = entry.target === null && data.collectionGoalsOptional === true ? null : amount(entry.target);
+    if (target !== null && target <= 0) throw new Error("The ledger response contains an invalid collection target.");
+    if (data.collectionLifecycleEnabled === true && typeof entry.archived !== "boolean") {
+      throw new Error("The ledger response contains an invalid collection archive state.");
+    }
+    return {
+      id: text(entry.id), title: text(entry.title), target, archived: entry.archived === true,
+      editHistory: entry.editHistory.map((value) => {
+        const edit = object(value);
+        const createdAt = text(edit.createdAt);
+        if (Number.isNaN(Date.parse(createdAt))) throw new Error("The ledger response contains an invalid collection timestamp.");
+        return { description: text(edit.description), createdAt, createdByPosition: text(edit.createdByPosition) };
+      }),
+    };
+  });
+  const collectionIds = new Set(collections.map((entry) => entry.id));
+  if (collectionIds.size !== collections.length) throw new Error("The ledger response contains duplicate collections.");
   const wallets = data.wallets.map((value): Wallet => {
     const wallet = object(value);
     if (typeof wallet.inactive !== "boolean") throw new Error("The ledger response contains an invalid wallet.");
@@ -108,6 +152,12 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
       throw new Error("The ledger response contains invalid receipt information.");
     }
     if (entry.hasReceipt === true) transaction.hasReceipt = true;
+    if (entry.collectionId !== undefined && entry.collectionId !== null) {
+      transaction.collectionId = text(entry.collectionId);
+      if (transaction.type !== "income" || !collectionIds.has(transaction.collectionId)) {
+        throw new Error("The ledger response references an invalid collection.");
+      }
+    }
     if (entry.void !== undefined && entry.void !== null) {
       const voidEntry = object(entry.void);
       transaction.void = {
@@ -142,7 +192,9 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
   }
   return {
     canWrite: data.canWrite, voidEnabled: data.voidEnabled === true,
-    receiptsEnabled: data.receiptsEnabled === true, wallets, transactions,
+    receiptsEnabled: data.receiptsEnabled === true, collectionsEnabled: data.collectionsEnabled === true,
+    collectionGoalsOptional: data.collectionGoalsOptional === true, collectionLifecycleEnabled: data.collectionLifecycleEnabled === true, collections,
+    ...(typeof data.officerPosition === "string" ? { officerPosition: data.officerPosition } : {}), wallets, transactions,
   };
 }
 
@@ -266,7 +318,9 @@ export class SupabaseLedger {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15_000);
     try {
-      const { data, error } = await this.client.rpc("ledger_apply", {
+      const collectionsAction = action === "create_collection" || action === "edit_collection" || action === "set_collection_archived" || action === "delete_collection" ||
+        action === "set_transaction_collection" || action === "create_collected_income";
+      const { data, error } = await this.client.rpc(collectionsAction ? "ledger_collection_apply" : "ledger_apply", {
         p_request_id: requestId,
         p_action: action,
         p_payload: payload,

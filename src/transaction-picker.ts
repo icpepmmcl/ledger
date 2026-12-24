@@ -49,12 +49,12 @@ export function createPickerPopup(list: HTMLElement, anchor: HTMLElement, option
   return { open, close };
 }
 
-export function renderTransactionPicker(id: string, label: string, options: { value: string; label: string }[]): string {
+export function renderTransactionPicker(id: string, label: string, options: { value: string; label: string }[], required = true): string {
   return `
     <div class="account-position" id="${id}-picker">
       <button class="account-position__toggle" id="${id}" type="button" role="combobox"
         aria-labelledby="${id}-label ${id}-value" aria-controls="${id}-list"
-        aria-haspopup="listbox" aria-expanded="false" aria-required="true">
+        aria-haspopup="listbox" aria-expanded="false" aria-required="${required}">
         <span id="${id}-value">${escapeHtml(label)}</span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
       </button>
@@ -83,7 +83,7 @@ export function setupTransactionPicker(root: HTMLElement, id: string, placeholde
   let active = 0;
   let search = "";
   let lastKeyTime = 0;
-  let excluded = "";
+  let excluded: string | null = null;
   let filterOption: (value: string) => boolean = () => true;
   const updateOptions = (): void => {
     options.forEach((option) => {

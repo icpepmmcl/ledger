@@ -11,6 +11,7 @@ import { createPickerPopup, renderTransactionPicker, setupTransactionPicker } fr
 import { matchesTransactionSearch, matchingSearchMonths } from "./transaction-search";
 import { createTransaction, editTransaction, expenseTransactionWallets, transactionCategories, transactionWallets } from "./transactions";
 import { MAX_RECEIPT_BYTES, RECEIPT_TYPES } from "./receipt-validation";
+import { collectionProjection, renderCollection, type Collection } from "./collections";
 
 type DashboardViewState = {
   selectedMonth: number;
@@ -35,6 +36,12 @@ const REFRESH_ERROR = "Could not refresh the ledger. Retrying automatically.";
 export class Dashboard {
   private wallets: Wallet[] = [];
   private transactions: Transaction[] = [];
+  private collections: Collection[] = [];
+  private collectionsEnabled = false;
+  private collectionGoalsOptional = false;
+  private collectionLifecycleEnabled = false;
+  private totalSlide: "current" | "projected" = "current";
+  private officerPosition: string | undefined;
   private cleanupDashboard: (() => void) | null = null;
   private canWrite = false;
   private voidEnabled = false;
@@ -61,6 +68,11 @@ export class Dashboard {
   private setSnapshot(snapshot: LedgerSnapshot): void {
     this.wallets = snapshot.wallets;
     this.transactions = snapshot.transactions;
+    this.collections = snapshot.collections ?? [];
+    this.collectionsEnabled = snapshot.collectionsEnabled === true;
+    this.collectionGoalsOptional = snapshot.collectionGoalsOptional === true;
+    this.collectionLifecycleEnabled = snapshot.collectionLifecycleEnabled === true;
+    this.officerPosition = snapshot.officerPosition;
     this.canWrite = snapshot.canWrite;
     this.voidEnabled = snapshot.voidEnabled;
     this.receiptsEnabled = snapshot.receiptsEnabled === true;
@@ -144,6 +156,9 @@ export class Dashboard {
       (snapshot) => {
         if (JSON.stringify(snapshot) === JSON.stringify({
           canWrite: this.canWrite, voidEnabled: this.voidEnabled, receiptsEnabled: this.receiptsEnabled,
+          collectionsEnabled: this.collectionsEnabled, collectionGoalsOptional: this.collectionGoalsOptional,
+          collectionLifecycleEnabled: this.collectionLifecycleEnabled, collections: this.collections,
+          ...(this.officerPosition ? { officerPosition: this.officerPosition } : {}),
           wallets: this.wallets, transactions: this.transactions,
         })) return;
         const viewState = this.captureViewState?.();
@@ -196,6 +211,8 @@ export class Dashboard {
   private renderDashboard(initialDate?: string, viewState?: DashboardViewState): void {
     document.documentElement.classList.remove("login-active");
     const grandTotal = this.wallets.reduce((sum, w) => sum + w.balance, 0);
+    const hasProjection = this.collectionsEnabled && this.collections.some((collection) => !collection.archived && collection.target !== null);
+    if (!hasProjection) this.totalSlide = "current";
     const visiblePositions = visibleAccountPositions(this.wallets);
     const positions = visiblePositions;
     const availablePositions = availableAccountPositions(this.wallets, this.catalog);
@@ -223,6 +240,7 @@ export class Dashboard {
         <nav class="top-nav">
           <img class="top-nav__logo" src="${asset("assets/logo_cut_red.png")}" alt="ICpEP-MMCL" />
           ${renderSocialLinks("top-nav__social")}
+          <span class="top-nav__identity">${this.officerPosition ? `Logged in as ${escapeHtml(this.officerPosition)}` : "Logged in as officer"}</span>
           <button class="button button--primary" type="button" id="logout-btn">Log out</button>
         </nav>
         <div class="grand-total-card">
@@ -237,9 +255,20 @@ export class Dashboard {
               playsinline
             ></video>
           </div>
-          <div class="grand-total-card__content">
-            <div class="grand-total__label">Grand Total</div>
-            <p class="grand-total__amount" data-count="${grandTotal}" data-delay="250">₱${grandTotal.toLocaleString()}</p>
+          ${hasProjection ? `<div class="grand-total__slides" role="group" aria-label="Balance views">
+              <button type="button" class="grand-total__slide-control" data-total-slide="current" aria-label="Show grand total" aria-pressed="${this.totalSlide === "current"}"></button>
+              <button type="button" class="grand-total__slide-control" data-total-slide="projected" aria-label="Show projected amount" aria-pressed="${this.totalSlide === "projected"}"></button>
+            </div>` : ""}
+          <div class="grand-total-card__content${hasProjection ? " grand-total-card__content--slides" : ""}">
+            <div class="grand-total__panel" data-total-panel="current"${this.totalSlide !== "current" ? " hidden" : ""}>
+              <div class="grand-total__label">Grand Total</div>
+              <p class="grand-total__amount" data-count="${grandTotal}" data-delay="250">₱${grandTotal.toLocaleString()}</p>
+            </div>
+            ${hasProjection ? `<div class="grand-total__panel" data-total-panel="projected"${this.totalSlide !== "projected" ? " hidden" : ""}>
+              <div class="grand-total__label">Projected Amount</div>
+              <p class="grand-total__amount">₱${collectionProjection(this.collections, this.transactions, grandTotal).toLocaleString()}</p>
+              <p class="grand-total__projection">If active collection goals are met, assuming no other balance changes.${this.collections.some((collection) => !collection.archived && collection.target === null) ? " Collections without goals are excluded." : ""}</p>
+            </div>` : ""}
           </div>
         </div>
 
@@ -297,6 +326,14 @@ export class Dashboard {
               .join("")}
           </div>
         </section>
+
+        ${this.collectionsEnabled ? `<section class="collections" aria-labelledby="collections-title">
+          <div class="collection-section__header">
+            <h2 id="collections-title">Collections</h2>
+            ${this.canWrite ? '<button type="button" class="filter-chip" id="collection-add">Add collection</button>' : ""}
+          </div>
+          <div class="collections__list">${this.collections.map((collection, index) => renderCollection(collection, this.transactions, this.canWrite, index, this.collectionLifecycleEnabled)).join("") || '<p class="accounts__hint">No collections yet.</p>'}</div>
+        </section>` : ""}
 
         <section class="transactions">
           <div class="transactions__header">
@@ -420,11 +457,49 @@ export class Dashboard {
             <button class="transaction-actions__option" type="button" id="action-edit">
               <span><strong>Edit transaction</strong><small>${this.receiptsEnabled ? "Correct the amount or manage a receipt" : "Correct the amount and add a reason"}</small></span><span aria-hidden="true">›</span>
             </button>
+            ${this.collectionsEnabled ? `<button class="transaction-actions__option" type="button" id="action-collection" hidden>
+              <span><strong>Add to collection</strong><small>Link this income to a collection</small></span><span aria-hidden="true">›</span>
+            </button>` : ""}
             <button class="transaction-actions__option transaction-actions__option--void" type="button" id="action-void">
               <span><strong>Void transaction</strong><small>Mark an entry as recorded by mistake</small></span><span aria-hidden="true">›</span>
             </button>
           </div>
         </dialog>
+        ${this.collectionsEnabled ? `
+        <dialog class="edit-modal" id="collection-modal" aria-labelledby="collection-modal-title">
+          <div class="edit-modal__header"><h2 id="collection-modal-title">Add collection</h2><button class="edit-modal__close" type="button" aria-label="Close collection dialog">×</button></div>
+          <form class="account-form" id="collection-form">
+            <div class="account-form__field"><label for="collection-title">Title</label><input id="collection-title" maxlength="200" required /></div>
+            <div class="account-form__field">
+              <label for="collection-target">Goal${this.collectionGoalsOptional ? " (optional)" : ""}</label>
+              <div class="amount-input">
+                <span aria-hidden="true">₱</span>
+                <input id="collection-target" type="number" inputmode="decimal" min="0.01" step="0.01" aria-label="Goal in PHP"${this.collectionGoalsOptional ? "" : " required"} />
+              </div>
+            </div>
+            <div class="account-form__field" id="collection-reason-field" hidden><label for="collection-reason">Reason for edit</label><input id="collection-reason" maxlength="500" /></div>
+            <button class="button button--primary" type="submit">Save collection</button>
+          </form>
+        </dialog>
+        <dialog class="edit-modal" id="collection-link-modal" aria-labelledby="collection-link-title">
+          <div class="edit-modal__header"><h2 id="collection-link-title">Change collection</h2><button class="edit-modal__close" type="button" aria-label="Close collection dialog">×</button></div>
+          <form class="account-form" id="collection-link-form">
+            <div class="account-form__field">
+              <label id="collection-link-select-label" for="collection-link-select">Collection</label>
+              ${renderTransactionPicker("collection-link-select", "None", [{ value: "", label: "None" }, ...this.collections.map((c) => ({ value: c.id, label: c.title }))], false)}
+            </div>
+            <div class="account-form__field"><label for="collection-link-reason">Reason for change</label><input id="collection-link-reason" maxlength="500" required /></div>
+            <button class="button button--primary" type="submit">Save link</button>
+          </form>
+        </dialog>` : ""}
+        ${this.collectionLifecycleEnabled ? `<dialog class="edit-modal" id="collection-lifecycle-modal" aria-labelledby="collection-lifecycle-title">
+          <div class="edit-modal__header"><h2 id="collection-lifecycle-title"></h2><button class="edit-modal__close" type="button" aria-label="Close collection action">×</button></div>
+          <form class="account-form" id="collection-lifecycle-form">
+            <p class="account-form__hint" id="collection-lifecycle-description"></p>
+            <div class="account-form__field"><label for="collection-lifecycle-reason">Reason</label><input id="collection-lifecycle-reason" maxlength="500" required /></div>
+            <button class="button button--primary" type="submit" id="collection-lifecycle-submit"></button>
+          </form>
+        </dialog>` : ""}
         <dialog class="edit-modal" id="void-modal" aria-labelledby="void-modal-title">
           <div class="edit-modal__header">
             <h2 id="void-modal-title">Void transaction</h2>
@@ -573,6 +648,10 @@ export class Dashboard {
                 </div>
                 <span class="account-form__hint">Search an existing category or enter a new one.</span>
               </div>
+              ${this.collectionsEnabled ? `<div class="account-form__field" id="transaction-collection-field" hidden>
+                <label id="transaction-collection-label" for="transaction-collection">Collection (optional)</label>
+                ${renderTransactionPicker("transaction-collection", "None", [{ value: "", label: "None" }, ...this.collections.filter((c) => !c.archived).map((c) => ({ value: c.id, label: c.title }))], false)}
+              </div>` : ""}
             </div>
             <div class="transaction-form__step" id="transaction-wallets" hidden>
               <h3 id="transaction-wallets-heading" tabindex="-1">Choose wallets</h3>
@@ -629,7 +708,6 @@ export class Dashboard {
                       <span class="tx-item__hover-zone" aria-hidden="true"></span>
                       <div class="tx-item__swipe-actions">
                         <button class="tx-item__swipe-action" type="button" data-action="edit" aria-label="Edit ${escapeHtml(t.description)}">Edit</button>
-                        <button class="tx-item__swipe-action" type="button" data-action="void" aria-label="Void ${escapeHtml(t.description)}">Void</button>
                       </div>` : ""}
                       <div class="tx-item" role="group" aria-label="${escapeHtml(t.description)}${t.void ? ". Voided" : this.canWrite ? ". Drag left for transaction actions" : ""}" data-transaction-id="${escapeHtml(t.id)}" data-type="${t.type}" data-positions="${[[t.walletId, t.wallet], [t.fromWalletId, t.fromWallet], [t.toWalletId, t.toWallet]]
                         .filter(([id, name]) => id || name)
@@ -641,7 +719,10 @@ export class Dashboard {
                         ${this.canWrite && !t.void ? `<span class="tx-item__drag-hint" aria-hidden="true">
                           <svg viewBox="0 0 16 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 4v16M11 4v16"/></svg>
                         </span>` : ""}
-                        ${t.void ? '<strong class="tx-item__void-label">Voided</strong>' : ""}
+                        ${t.void || t.collectionId ? `<div class="tx-item__banners">
+                          ${t.void ? '<strong class="tx-item__void-label">Voided</strong>' : ""}
+                          ${t.collectionId ? `<span class="tx-item__collection-banner">In ${escapeHtml(this.collections.find((collection) => collection.id === t.collectionId)!.title)} collection</span>` : ""}
+                        </div>` : ""}
                         <div class="tx-item__top">
                           <div class="tx-item__main">
                             ${t.category && t.category.toLocaleLowerCase() !== "initial balance" ? `<span class="tx-item__category">${escapeHtml(t.category)}</span>` : ""}
@@ -662,7 +743,7 @@ export class Dashboard {
                         </div>
                         ${renderTransactionVoid(t)}
                         ${this.receiptsEnabled && t.hasReceipt ? `
-                          <div class="tx-item__receipts">
+                          <div class="tx-item__actions">
                             <button type="button" class="tx-receipt-button" data-receipt-action="view" data-transaction-id="${escapeHtml(t.id)}">View receipt</button>
                           </div>
                         ` : ""}
@@ -678,6 +759,15 @@ export class Dashboard {
             `;
       }).join("");
     };
+
+    const totalControls = this.root.querySelectorAll<HTMLButtonElement>("[data-total-slide]");
+    totalControls.forEach((button) => button.addEventListener("click", () => {
+      this.totalSlide = button.dataset.totalSlide === "projected" ? "projected" : "current";
+      totalControls.forEach((control) => control.setAttribute("aria-pressed", String(control.dataset.totalSlide === this.totalSlide)));
+      this.root.querySelectorAll<HTMLElement>("[data-total-panel]").forEach((panel) => {
+        panel.hidden = panel.dataset.totalPanel !== this.totalSlide;
+      });
+    }));
 
     const fabMenu = this.root.querySelector<HTMLElement>("#fab-menu");
     const fab = this.root.querySelector<HTMLButtonElement>("#fab");
@@ -940,11 +1030,12 @@ export class Dashboard {
     const manageHint = this.root.querySelector<HTMLElement>("#manage-wallet-hint")!;
     const manageError = manageForm.querySelector<HTMLElement>(".account-form__error")!;
     const managePopup = createPickerPopup(manageList, manageSearch);
-    const accountMenus = [...this.root.querySelectorAll<HTMLElement>(".account-card-wrap")].map((wrapper) => {
-      const toggle = wrapper.querySelector<HTMLButtonElement>(".account-card__menu-toggle")!;
-      const menu = wrapper.querySelector<HTMLElement>(".account-card__menu")!;
+    const accountMenus = [...this.root.querySelectorAll<HTMLElement>(".account-card-wrap, .collection-card")].flatMap((wrapper) => {
+      const toggle = wrapper.querySelector<HTMLButtonElement>(".account-card__menu-toggle");
+      const menu = wrapper.querySelector<HTMLElement>(".account-card__menu");
+      if (!toggle || !menu) return [];
       const popup = createPickerPopup(menu, toggle, { minWidth: 176, align: "end" });
-      return { wrapper, toggle, menu, popup };
+      return [{ wrapper, toggle, menu, popup }];
     });
     const closeAccountMenus = (): void => {
       accountMenus.forEach(({ toggle, popup }) => {
@@ -1007,7 +1098,7 @@ export class Dashboard {
       closeManageOptions();
       manageBalance.focus();
     };
-    this.root.querySelectorAll<HTMLButtonElement>(".account-card__manage").forEach((button) => {
+    this.root.querySelectorAll<HTMLButtonElement>(".account-card-wrap .account-card__manage").forEach((button) => {
       button.addEventListener("click", () => {
         managedPosition = button.dataset.position ?? "";
         closeAccountMenus();
@@ -1172,6 +1263,8 @@ export class Dashboard {
     });
     const updateTransactionType = (): void => {
       const transfer = transactionType === "transfer";
+      const collectionField = this.root.querySelector<HTMLElement>("#transaction-collection-field");
+      if (collectionField) collectionField.hidden = transactionType !== "income";
       transactionCategoryField.hidden = transfer;
       transactionCategory.required = !transfer;
       transactionCategory.disabled = transfer;
@@ -1200,6 +1293,8 @@ export class Dashboard {
     };
     const transactionWallet = setupTransactionPicker(transactionModal, "transaction-wallet", "Select a wallet", syncTransferWallets);
     const transactionDestination = setupTransactionPicker(transactionModal, "transaction-destination", "Select a wallet", syncTransferWallets);
+    const transactionCollection = this.collectionsEnabled
+      ? setupTransactionPicker(transactionModal, "transaction-collection", "None") : null;
     transactionAmount.addEventListener("input", syncTransferWallets);
     const setTransactionStep = (step: 1 | 2, focus = true): void => {
       transactionStep = step;
@@ -1238,6 +1333,7 @@ export class Dashboard {
       transactionType = type;
       transactionWallet.setValue("");
       transactionDestination.setValue("");
+      transactionCollection?.setValue("");
       syncTransferWallets();
       closeCategories();
       transactionDate.value = date >= EARLIEST_LEDGER_DATE && date <= todayKey ? date : todayKey;
@@ -1255,6 +1351,7 @@ export class Dashboard {
       closeCategories();
       transactionWallet.close();
       transactionDestination.close();
+      transactionCollection?.close();
       transactionModal.querySelector(".toast-region")?.remove();
     });
     transactionForm.addEventListener("input", () => {
@@ -1301,7 +1398,9 @@ export class Dashboard {
       }
       const date = transactionDate.value;
       const { id: _id, ...payload } = input;
-      if (!await this.save("create_transaction", payload, transactionForm, transactionModal)) return;
+      const collectionId = transactionType === "income" ? transactionCollection?.value() : "";
+      if (!await this.save(collectionId ? "create_collected_income" : "create_transaction",
+        collectionId ? { ...payload, collectionId } : payload, transactionForm, transactionModal)) return;
       transactionModal.close();
       this.cleanupDashboard?.();
       this.cleanupDashboard = null;
@@ -1689,6 +1788,152 @@ const toggleType = (filter: string): void => {
     const editReason = this.root.querySelector<HTMLInputElement>("#edit-reason")!;
     const editError = editForm.querySelector<HTMLElement>(".account-form__error")!;
     const actionsModal = this.root.querySelector<HTMLDialogElement>("#transaction-actions-modal")!;
+    if (this.collectionsEnabled) {
+      const collectionModal = this.root.querySelector<HTMLDialogElement>("#collection-modal")!;
+      const collectionForm = this.root.querySelector<HTMLFormElement>("#collection-form")!;
+      const collectionTitle = this.root.querySelector<HTMLInputElement>("#collection-title")!;
+      const collectionTarget = this.root.querySelector<HTMLInputElement>("#collection-target")!;
+      const collectionReason = this.root.querySelector<HTMLInputElement>("#collection-reason")!;
+      const collectionReasonField = this.root.querySelector<HTMLElement>("#collection-reason-field")!;
+      const linkModal = this.root.querySelector<HTMLDialogElement>("#collection-link-modal")!;
+      const linkForm = this.root.querySelector<HTMLFormElement>("#collection-link-form")!;
+      const linkSelect = setupTransactionPicker(linkModal, "collection-link-select", "None");
+      const linkReason = this.root.querySelector<HTMLInputElement>("#collection-link-reason")!;
+      let editingCollection: Collection | undefined;
+      let linkingTransaction: Transaction | undefined;
+      const openCollection = (collection?: Collection): void => {
+        editingCollection = collection;
+        collectionForm.reset();
+        collectionTitle.value = collection?.title ?? "";
+        collectionTarget.value = collection?.target == null ? "" : String(collection.target);
+        collectionReasonField.hidden = !collection;
+        collectionReason.required = Boolean(collection);
+        this.root.querySelector<HTMLElement>("#collection-modal-title")!.textContent = collection ? "Edit collection" : "Add collection";
+        collectionModal.showModal();
+      };
+      this.root.querySelector<HTMLButtonElement>("#collection-add")?.addEventListener("click", () => openCollection());
+      this.root.querySelectorAll<HTMLButtonElement>("[data-collection-edit]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const collection = this.collections.find((entry) => entry.id === button.dataset.collectionEdit);
+          if (collection) {
+            closeAccountMenus();
+            button.closest<HTMLElement>(".collection-card")!.querySelector<HTMLButtonElement>(".account-card__menu-toggle")!.focus();
+            openCollection(collection);
+          }
+        });
+      });
+      if (this.collectionLifecycleEnabled) {
+        const modal = this.root.querySelector<HTMLDialogElement>("#collection-lifecycle-modal")!;
+        const form = this.root.querySelector<HTMLFormElement>("#collection-lifecycle-form")!;
+        const reason = this.root.querySelector<HTMLInputElement>("#collection-lifecycle-reason")!;
+        let selected: Collection | undefined;
+        let selectedAction: "archive" | "restore" | "delete" = "archive";
+        this.root.querySelectorAll<HTMLButtonElement>("[data-collection-lifecycle]").forEach((button) => {
+          button.addEventListener("click", () => {
+            selected = this.collections.find((entry) => entry.id === button.dataset.collectionId);
+            const action = button.dataset.collectionLifecycle;
+            if (!selected || (action !== "archive" && action !== "restore" && action !== "delete")) {
+              showToast("The collection could not be found.", "error");
+              return;
+            }
+            selectedAction = action;
+            closeAccountMenus();
+            button.closest<HTMLElement>(".collection-card")!.querySelector<HTMLButtonElement>(".account-card__menu-toggle")!.focus();
+            form.reset();
+            const label = action === "archive" ? "Archive" : action === "restore" ? "Restore" : "Delete";
+            this.root.querySelector<HTMLElement>("#collection-lifecycle-title")!.textContent = `${label} collection`;
+            this.root.querySelector<HTMLElement>("#collection-lifecycle-description")!.textContent =
+              action === "archive" ? `Archive ${selected.title}? Its transactions remain in the ledger, and its goal is excluded from projections.`
+                : action === "restore" ? `Restore ${selected.title} so it can accept income and contribute to projections again?`
+                : `Delete ${selected.title}? Only collections with no linked transactions can be deleted. Its audit history will be retained.`;
+            this.root.querySelector<HTMLButtonElement>("#collection-lifecycle-submit")!.textContent = `${label} collection`;
+            modal.showModal();
+          });
+        });
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          if (!selected) {
+            showToast("The collection could not be found.", "error", modal);
+            return;
+          }
+          if (!reason.value.trim()) {
+            showToast("Enter a reason for the change.", "error", modal);
+            return;
+          }
+          const payload = { collectionId: selected.id, expectedTitle: selected.title, expectedTarget: selected.target,
+            expectedArchived: Boolean(selected.archived), reason: reason.value.trim() };
+          if (!await this.save(selectedAction === "delete" ? "delete_collection" : "set_collection_archived",
+            selectedAction === "delete" ? payload : { ...payload, archived: selectedAction === "archive" }, form, modal)) return;
+          modal.close();
+          const state = this.captureViewState?.();
+          this.cleanupDashboard?.();
+          this.renderDashboard(undefined, state);
+          showToast(selectedAction === "delete" ? "Collection deleted." : selectedAction === "archive" ? "Collection archived." : "Collection restored.", "info");
+        });
+        modal.querySelector<HTMLButtonElement>(".edit-modal__close")!.addEventListener("click", () => modal.close());
+        modal.addEventListener("click", (event) => { if (event.target === modal && !this.saving) modal.close(); });
+      }
+      collectionForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const title = collectionTitle.value.trim();
+        const target = collectionTarget.value === "" && this.collectionGoalsOptional ? null : collectionTarget.valueAsNumber;
+        if (!title || (target !== null && (!Number.isFinite(target) || target <= 0 ||
+            !Number.isSafeInteger(Math.round(target * 100)) || Math.abs(target * 100 - Math.round(target * 100)) > 0.000001)) ||
+            (editingCollection && !collectionReason.value.trim())) {
+          showToast("Enter a title, a valid goal if provided, and a reason for edits.", "error", collectionModal);
+          return;
+        }
+        const payload = editingCollection
+          ? { collectionId: editingCollection.id, title, target, reason: collectionReason.value.trim(),
+              expectedTitle: editingCollection.title, expectedTarget: editingCollection.target }
+          : { title, target };
+        if (!await this.save(editingCollection ? "edit_collection" : "create_collection", payload, collectionForm, collectionModal)) return;
+        collectionModal.close();
+        const state = this.captureViewState?.();
+        this.cleanupDashboard?.();
+        this.renderDashboard(undefined, state);
+        showToast("Collection saved.", "info");
+      });
+      const openCollectionLink = (transactionId: string): void => {
+        linkingTransaction = this.transactions.find((entry) => entry.id === transactionId);
+        if (!linkingTransaction || linkingTransaction.type !== "income" || linkingTransaction.void) {
+          showToast("The income transaction could not be found.", "error");
+          return;
+        }
+        linkForm.reset();
+        linkSelect.filter((value) => !value || value === linkingTransaction?.collectionId ||
+          this.collections.some((collection) => collection.id === value && !collection.archived));
+        linkSelect.setValue(linkingTransaction.collectionId ?? "");
+        linkModal.showModal();
+      };
+      this.root.querySelector<HTMLButtonElement>("#action-collection")!.addEventListener("click", () => {
+        const transactionId = actionCard?.dataset.transactionId ?? "";
+        actionsModal.close();
+        openCollectionLink(transactionId);
+      });
+      linkForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!linkingTransaction) return;
+        if (!linkReason.value.trim()) {
+          showToast("Enter a reason for the change.", "error", linkModal);
+          return;
+        }
+        if (!await this.save("set_transaction_collection", {
+          transactionId: linkingTransaction.id, collectionId: linkSelect.value(),
+          expectedCollectionId: linkingTransaction.collectionId ?? "", reason: linkReason.value.trim(),
+        }, linkForm, linkModal)) return;
+        linkModal.close();
+        const state = this.captureViewState?.();
+        this.cleanupDashboard?.();
+        this.renderDashboard(undefined, state);
+        showToast("Collection link saved.", "info");
+      });
+      for (const modal of [collectionModal, linkModal]) {
+        modal.querySelector<HTMLButtonElement>(".edit-modal__close")!.addEventListener("click", () => modal.close());
+        modal.addEventListener("click", (event) => { if (event.target === modal && !this.saving) modal.close(); });
+      }
+      linkModal.addEventListener("close", () => linkSelect.close());
+    }
     const voidModal = this.root.querySelector<HTMLDialogElement>("#void-modal")!;
     const voidForm = this.root.querySelector<HTMLFormElement>("#void-form")!;
     const voidAmount = this.root.querySelector<HTMLInputElement>("#void-amount")!;
@@ -1856,6 +2101,22 @@ const toggleType = (filter: string): void => {
       voidModal.showModal();
       if (!window.matchMedia("(pointer: coarse)").matches) voidReason.focus();
     };
+    const openActionsModal = (card: HTMLElement): void => {
+      const transaction = transactionsById.get(card.dataset.transactionId ?? "");
+      if (!transaction || transaction.void) {
+        showToast("The transaction could not be found.", "error");
+        return;
+      }
+      actionCard = card;
+      const collectionAction = this.root.querySelector<HTMLButtonElement>("#action-collection");
+      if (collectionAction) {
+        collectionAction.hidden = transaction.type !== "income";
+        collectionAction.querySelector("strong")!.textContent = transaction.collectionId ? "Change collection" : "Add to collection";
+        collectionAction.querySelector("small")!.textContent = transaction.collectionId ? "Change or unlink this income" : "Link this income to a collection";
+      }
+      this.root.querySelector<HTMLElement>("#transaction-actions-title")!.textContent = `Actions for ${transaction.description}`;
+      actionsModal.showModal();
+    };
     actionsModal.querySelector<HTMLButtonElement>(".edit-modal__close")!.addEventListener("click", () => actionsModal.close());
     actionsModal.addEventListener("click", (event) => {
       if (event.target === actionsModal) actionsModal.close();
@@ -1993,14 +2254,12 @@ const toggleType = (filter: string): void => {
         const card = shell.querySelector<HTMLElement>(".tx-item");
         if (card && transactionsById.get(card.dataset.transactionId ?? "")?.void) return;
         const editAction = shell.querySelector<HTMLButtonElement>('.tx-item__swipe-action[data-action="edit"]');
-        const voidAction = shell.querySelector<HTMLButtonElement>('.tx-item__swipe-action[data-action="void"]');
         const hoverZone = shell.querySelector<HTMLElement>(".tx-item__hover-zone");
-        if (!card || !editAction || !voidAction) {
+        if (!card || !editAction) {
           throw new Error("The transaction drag action is incomplete.");
         }
 
-        editAction.addEventListener("click", () => openEditModal(card));
-        voidAction.addEventListener("click", () => openVoidModal(card));
+        editAction.addEventListener("click", () => openActionsModal(card));
         hoverZone?.addEventListener("mouseenter", () => {
           shell.classList.add("is-laptop-hover");
         });
@@ -2056,9 +2315,7 @@ const toggleType = (filter: string): void => {
             return;
           }
 
-          actionCard = card;
-          this.root.querySelector<HTMLElement>("#transaction-actions-title")!.textContent = `Actions for ${transactionsById.get(card.dataset.transactionId ?? "")?.description ?? "transaction"}`;
-          actionsModal.showModal();
+          openActionsModal(card);
         });
 
         card.addEventListener("pointercancel", resetSwipe);

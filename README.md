@@ -8,9 +8,10 @@ A financial ledger for ICpEP-MMCL officers, built with TypeScript, Vite, and Sup
 - View transaction history, search and filter records, and copy a transaction ID.
 - Correct amounts or void mistakes with a reason and an audit trail.
 - Upload and view Google Drive receipts; replacements retain the previous version.
+- Group income in collections, track progress toward goals, and preview the potential grand total.
 - Keep open dashboards updated through Supabase Realtime.
 
-All signed-in officers can view the detailed ledger and receipts. Only authorized editors can make changes. The public ledger, collections, and reports are planned, not yet available.
+All signed-in officers can view the detailed ledger and receipts. Only authorized editors can make changes. The public ledger and reports are planned, not yet available.
 
 ## Getting started
 
@@ -37,6 +38,9 @@ Mock testing does not verify the real database, permissions, Drive integration, 
 - Edit an amount with a reason. To correct a mistaken entry, use **Void** and provide a reason. Voids retain history, remove the balance effect, and cannot be undone. Record actual refunds as separate transactions.
 - To add or replace a receipt, open **Edit** and select **Receipt**. Replacements require a reason. Use **View receipt** on the card or in its history.
 - Use the copy icon before **Recorded by** to copy a transaction's ID. Production IDs are UUIDs; mock IDs are for testing only.
+- Create collections with a title and an optional goal. Link income when recording it, or open the transaction actions and choose **Add to collection** or **Change collection**. Swipe left on mobile, or hover and select **Edit** on desktop to open the actions. Collection totals exclude voided income; linked transactions remain in the main ledger and are counted once. Editing a collection or changing a link requires a reason.
+- Archive a collection explicitly from its menu; it shows **Complete** if its goal was reached and **Archived** otherwise. Archived collections remain visible with their history, cannot receive new links until restored, and do not affect projections. A collection can be deleted only when it has no linked transactions, including voided entries; deletion hides the collection while preserving its audit history.
+- Income can exceed a goal. The collection shows the excess, while the actual income remains in the ledger and balance. Use the grand-total card's controls to view the projected total when at least one active collection has a goal. It adds remaining goals to the current grand total, excludes archived collections and collections without goals, and assumes no other balance changes. It is an estimate, not a balance.
 
 New receipts accept JPEG, PNG, or WebP files up to 10 MB. PDF uploads are temporarily unavailable; existing PDFs remain viewable. New uploads use the transaction ID as their filename, with an extension matching the file type. Replacements can share a filename; their retained versions are separate files. Files are served through the signed-in ledger, without public Drive sharing.
 
@@ -53,6 +57,7 @@ The database schema, Supabase functions, policies, and migrations are managed se
 3. Provision the ledger schema, snapshot and mutation functions, row-level security, active officer positions, and wallet types. Keep an active wallet type named `Cash`.
 4. Configure read access for signed-in officers and editor authorization for approved roles. The separately managed receipt authorization currently uses active Treasurer, Treasurer Secretariat, and Auditor assignments. A missing assignment must not grant editing access or prevent ledger read access.
 5. Configure a private Realtime Broadcast channel named `ledger-updates`. Successful writes emit a `changed` event without ledger data; authenticated officers must be allowed to receive it. The app then reloads its protected snapshot.
+6. Deploy the separately managed collections backend and its snapshot capability before using collections in production. Until then, the app hides collections; the current officer position also falls back to a generic label if unavailable. Optional goals and collection archiving/deletion each require separately managed backend upgrades; until their capabilities are available, goals remain required and lifecycle actions are hidden.
 
 Copy `.env.example` to `.env` for a production build:
 
@@ -119,6 +124,10 @@ begin
   delete from public.ledger_transaction_edits
   where transaction_id = target_id;
 
+  if to_regclass('public.ledger_collection_transactions') is not null then
+    execute 'delete from public.ledger_collection_transactions where transaction_id = $1' using target_id;
+  end if;
+
   delete from public.ledger_transactions
   where id = target_id;
 
@@ -126,7 +135,7 @@ begin
 end $$;
 ```
 
-The statement rolls back if any deletion fails. It permanently removes the transaction and its database receipt and edit history. **It does not delete Drive files or related `ledger_requests` idempotency records.** Inspect those separately; do not blindly delete request records or Drive files.
+The statement rolls back if any deletion fails. It permanently removes the transaction, its collection link, and its database receipt and edit history; collection audit entries remain. **It does not delete Drive files or related `ledger_requests` idempotency records.** Inspect those separately; do not blindly delete request records or Drive files.
 
 ## Troubleshooting
 

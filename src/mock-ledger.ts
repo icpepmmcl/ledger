@@ -94,7 +94,7 @@ export class MockLedger implements Ledger {
       amount: 100, initialAmount: 100, category: "Sample", wallet: wallet.name, walletId: wallet.id, editHistory: [],
     });
     this.snapshot = {
-      canWrite: true, voidEnabled: true, receiptsEnabled: true, wallets: [wallet],
+      canWrite: true, voidEnabled: true, receiptsEnabled: true, collectionsEnabled: true, collectionGoalsOptional: true, collectionLifecycleEnabled: true, collections: [], officerPosition: "Mock officer", wallets: [wallet],
       transactions: [...openingTransactions([{ ...wallet, balance: 900 }], openingDate), sampleIncome],
     };
   }
@@ -184,7 +184,66 @@ export class MockLedger implements Ledger {
       if (result.error !== undefined) return fail(result.error);
       next.wallets = result.wallets;
       next.transactions.push(...openingTransactions([result.wallet], date));
-    } else if (action === "create_transaction") {
+    } else if (action === "create_collection" || action === "edit_collection") {
+      const title = text(payload.title).trim();
+      const target = payload.target === null ? null : number(payload.target);
+      if (title.length > 200 || (target !== null && (target <= 0 || !Number.isSafeInteger(Math.round(target * 100)) ||
+          Math.abs(target * 100 - Math.round(target * 100)) > 0.000001))) {
+        return fail("Enter a title and a valid target greater than zero.");
+      }
+      const history = { description: action === "create_collection" ? "Collection created" : `Edited collection: ${text(payload.reason).trim()}`,
+        createdAt: new Date().toISOString(), createdByPosition: "Mock officer" };
+      if (action === "create_collection") {
+        next.collections!.push({ id: crypto.randomUUID(), title, target, archived: false, editHistory: [history] });
+      } else {
+        const collection = next.collections!.find((item) => item.id === payload.collectionId);
+        if (!collection) return fail("The collection could not be found.");
+        if (collection.title === title && collection.target === target) return fail("Change the title or target.");
+        if (collection.title !== payload.expectedTitle || collection.target !== payload.expectedTarget) {
+          return fail("The collection changed. Refresh it before editing.");
+        }
+        collection.title = title;
+        collection.target = target;
+        collection.editHistory.push(history);
+      }
+    } else if (action === "set_collection_archived" || action === "delete_collection") {
+      const collection = next.collections!.find((item) => item.id === payload.collectionId);
+      if (!collection) return fail("The collection could not be found.");
+      const reason = text(payload.reason).trim();
+      if (reason.length > 500) return fail("Enter a reason for the change.");
+      if (collection.title !== payload.expectedTitle || collection.target !== payload.expectedTarget ||
+          Boolean(collection.archived) !== payload.expectedArchived) {
+        return fail("The collection changed. Refresh it before editing.");
+      }
+      if (action === "delete_collection") {
+        if (next.transactions.some((entry) => entry.collectionId === collection.id)) {
+          return fail("Unlink all transactions before deleting the collection.");
+        }
+        next.collections = next.collections!.filter((item) => item.id !== collection.id);
+      } else {
+        if (typeof payload.archived !== "boolean" || payload.archived === Boolean(collection.archived)) {
+          return fail("Choose a different archive state.");
+        }
+        collection.archived = payload.archived;
+        collection.editHistory.push({ description: `${collection.archived ? "Archived" : "Restored"} collection: ${reason}`,
+          createdAt: new Date().toISOString(), createdByPosition: "Mock officer" });
+      }
+    } else if (action === "set_transaction_collection") {
+      const transaction = next.transactions.find((entry) => entry.id === payload.transactionId);
+      if (!transaction || transaction.type !== "income" || transaction.void) return fail("Select an active income transaction.");
+      if ((transaction.collectionId ?? "") !== payload.expectedCollectionId) return fail("The transaction changed. Refresh it before linking.");
+      const collectionId = typeof payload.collectionId === "string" ? payload.collectionId : "";
+      if (collectionId && !next.collections!.some((item) => item.id === collectionId && !item.archived)) return fail("Select an active collection.");
+      if ((transaction.collectionId ?? "") === collectionId) return fail("Choose a different collection.");
+      const reason = text(payload.reason).trim();
+      for (const id of [transaction.collectionId, collectionId]) {
+        const collection = next.collections!.find((item) => item.id === id);
+        if (collection) collection.editHistory.push({ description: `${id === collectionId ? "Linked" : "Unlinked"} ${transaction.description}: ${reason}`,
+          createdAt: new Date().toISOString(), createdByPosition: "Mock officer" });
+      }
+      if (collectionId) transaction.collectionId = collectionId;
+      else delete transaction.collectionId;
+    } else if (action === "create_transaction" || action === "create_collected_income") {
       const type = payload.type;
       if (type !== "income" && type !== "expense" && type !== "transfer") return fail("Select a valid transaction type.");
       const input: TransactionInput = {
@@ -194,9 +253,20 @@ export class MockLedger implements Ledger {
       };
       const result = createTransaction(next.wallets, next.transactions, input);
       if (result.error !== undefined) return fail(result.error);
+      const collectionId = action === "create_collected_income" ? text(payload.collectionId) : "";
+      if (collectionId && (type !== "income" || !next.collections!.some((item) => item.id === collectionId && !item.archived))) {
+        return fail("Select an active collection for the income.");
+      }
+      if (collectionId) {
+        next.collections!.find((item) => item.id === collectionId)!.editHistory.push({
+          description: `Linked ${result.transaction.description}`, createdAt: new Date().toISOString(),
+          createdByPosition: "Mock officer",
+        });
+      }
       next.wallets = result.wallets;
       next.transactions.push(withActor({
         ...result.transaction,
+        ...(collectionId ? { collectionId } : {}),
         ...(type === "transfer" ? { fromWalletId: input.walletId, toWalletId: input.toWalletId } : { walletId: input.walletId }),
       }));
     } else if (action === "edit_transaction") {

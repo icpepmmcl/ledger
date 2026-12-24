@@ -42,6 +42,25 @@ test("rejects malformed or inconsistent ledger responses", () => {
   assert.throws(() => parseLedgerSnapshot({ ...response, transactions: [...response.transactions, response.transactions[0]] }), /duplicate transactions/);
 });
 
+test("parses collection links and rejects invalid references", () => {
+  const data = { ...response, collectionsEnabled: true, officerPosition: "Treasurer",
+    collections: [{ id: "fund", title: "Fund", target: 20, editHistory: [] }],
+    transactions: [{ ...response.transactions[0], collectionId: "fund" }] };
+  const snapshot = parseLedgerSnapshot(data);
+  assert.equal(snapshot.officerPosition, "Treasurer");
+  assert.equal(snapshot.transactions[0].collectionId, "fund");
+  assert.throws(() => parseLedgerSnapshot({ ...data, collections: [] }), /invalid collection/);
+  assert.throws(() => parseLedgerSnapshot({ ...data, collections: [{ ...data.collections[0], target: 0 }] }), /collection target/);
+  assert.throws(() => parseLedgerSnapshot({ ...data, collections: [{ ...data.collections[0], target: null }] }), /invalid amount/);
+  assert.equal(parseLedgerSnapshot({ ...data, collectionGoalsOptional: true,
+    collections: [{ ...data.collections[0], target: null }] }).collections![0].target, null);
+  assert.throws(() => parseLedgerSnapshot({ ...data, collectionGoalsOptional: "yes" }), /goal capability/);
+  assert.throws(() => parseLedgerSnapshot({ ...data, collectionLifecycleEnabled: true }), /archive state/);
+  assert.equal(parseLedgerSnapshot({ ...data, collectionLifecycleEnabled: true,
+    collections: [{ ...data.collections[0], archived: true }] }).collections![0].archived, true);
+  assert.throws(() => parseLedgerSnapshot({ ...data, officerPosition: "" }), /officer position/);
+});
+
 test("parses void metadata and requires explicit backend support", () => {
   assert.equal(parseLedgerSnapshot(response).voidEnabled, false);
   const entry = {

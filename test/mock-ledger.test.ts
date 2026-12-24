@@ -3,9 +3,109 @@ import test from "node:test";
 import { isMockEnvironment, MockLedger } from "../src/mock-ledger.ts";
 import { ledgerToday, monthDates, monthIndex } from "../src/transaction-calendar.ts";
 import { MAX_RECEIPT_BYTES, receiptType } from "../src/receipt-validation.ts";
+import { collectionProjection, collectionTotal, renderCollection } from "../src/collections.ts";
 
 const today = ledgerToday();
 const date = monthDates(monthIndex(today), today)[0];
+
+test("collection action menus are uniquely identified and available only to editors", () => {
+  const collection = { id: "fund", title: 'Fund "A"', target: 200, editHistory: [] };
+  const editorCard = renderCollection(collection, [], true, 2);
+  assert.match(editorCard, /aria-label="Actions for Fund &quot;A&quot;"/);
+  assert.match(editorCard, /aria-controls="collection-menu-2"/);
+  assert.match(editorCard, /id="collection-menu-2" role="menu" hidden/);
+  assert.match(editorCard, /role="menuitem" data-collection-edit="fund"/);
+  assert.doesNotMatch(renderCollection(collection, [], false, 2), /data-collection-edit/);
+});
+
+test("collections link income without duplicating balances and project only remaining goals", async () => {
+  const ledger = new MockLedger();
+  let snapshot = await ledger.apply("collection", "create_collection", { title: "Fund", target: 200 });
+  const collection = snapshot.collections![0];
+  snapshot = await ledger.apply("link", "set_transaction_collection", {
+    transactionId: "mock-income", collectionId: collection.id, expectedCollectionId: "", reason: "Contribution",
+  });
+  assert.equal(snapshot.wallets[0].balance, 1000);
+  assert.equal(collectionTotal(collection, snapshot.transactions), 100);
+  assert.equal(collectionProjection([collection], snapshot.transactions, 1000), 1100);
+  const payload = { date, type: "income", description: "More", amount: 125, category: "Fund",
+    walletId: "mock-cash", toWalletId: "", collectionId: collection.id };
+  snapshot = await ledger.apply("income", "create_collected_income", payload);
+  assert.equal(snapshot.wallets[0].balance, 1125);
+  assert.equal(collectionTotal(collection, snapshot.transactions), 225);
+  assert.equal(collectionProjection([collection], snapshot.transactions, 1125), 1125);
+  assert.match(renderCollection(collection, snapshot.transactions, true, 0), /₱25 above goal/);
+  assert.equal((await ledger.apply("income", "create_collected_income", payload)).wallets[0].balance, 1125);
+  await assert.rejects(ledger.apply("stale", "set_transaction_collection", {
+    transactionId: "mock-income", collectionId: "", expectedCollectionId: "", reason: "Correction",
+  }), /changed/);
+  snapshot = await ledger.apply("void", "void_transaction", {
+    transactionId: "mock-income", reason: "Mistake", expectedAmount: 100, expectedEditCount: 0,
+  });
+  assert.equal(collectionTotal(collection, snapshot.transactions), 125);
+});
+
+test("archiving excludes goals and blocks new links; deletion requires no linked transactions", async () => {
+  const ledger = new MockLedger();
+  let snapshot = await ledger.apply("lifecycle-create", "create_collection", { title: "Fund", target: 200 });
+  let collection = snapshot.collections![0];
+  const expected = () => ({ collectionId: collection.id, expectedTitle: collection.title, expectedTarget: collection.target,
+    expectedArchived: Boolean(collection.archived), reason: "Finished" });
+  snapshot = await ledger.apply("lifecycle-link", "set_transaction_collection", {
+    transactionId: "mock-income", collectionId: collection.id, expectedCollectionId: "", reason: "Contribution",
+  });
+  await assert.rejects(ledger.apply("lifecycle-delete-linked", "delete_collection", expected()), /Unlink/);
+  snapshot = await ledger.apply("lifecycle-archive", "set_collection_archived", { ...expected(), archived: true });
+  collection = snapshot.collections![0];
+  assert.equal(collectionProjection([collection], snapshot.transactions, 1000), 1000);
+  assert.match(renderCollection(collection, snapshot.transactions, true, 0, true), />Archived</);
+  await assert.rejects(ledger.apply("lifecycle-new-income", "create_collected_income", {
+    date, type: "income", description: "Late", amount: 10, category: "Fund",
+    walletId: "mock-cash", toWalletId: "", collectionId: collection.id,
+  }), /active collection/);
+  snapshot = await ledger.apply("lifecycle-restore", "set_collection_archived", { ...expected(), archived: false });
+  collection = snapshot.collections![0];
+  assert.equal(collectionProjection([collection], snapshot.transactions, 1000), 1100);
+  snapshot = await ledger.apply("lifecycle-void", "void_transaction", {
+    transactionId: "mock-income", reason: "Mistake", expectedAmount: 100, expectedEditCount: 0,
+  });
+  await assert.rejects(ledger.apply("lifecycle-delete-void", "delete_collection", expected()), /Unlink/);
+  const complete = { ...collection, archived: true, target: 50 };
+  assert.match(renderCollection(complete, [{ ...snapshot.transactions.find((t) => t.id === "mock-income")!, void: undefined }], true, 0, true), />Complete</);
+
+  snapshot = await ledger.apply("empty-create", "create_collection", { title: "Empty", target: null });
+  const empty = snapshot.collections!.find((item) => item.title === "Empty")!;
+  snapshot = await ledger.apply("empty-delete", "delete_collection", { collectionId: empty.id, expectedTitle: empty.title,
+    expectedTarget: empty.target, expectedArchived: false, reason: "Created by mistake" });
+  assert.equal(snapshot.collections!.some((item) => item.id === empty.id), false);
+});
+
+test("collections can add and remove goals without affecting the projection of other goals", async () => {
+  const ledger = new MockLedger();
+  let snapshot = await ledger.apply("no-goal", "create_collection", { title: "Open fund", target: null });
+  let collection = snapshot.collections![0];
+  assert.equal(collection.target, null);
+  assert.equal(collectionProjection([collection], snapshot.transactions, 1000), 1000);
+  const card = renderCollection(collection, snapshot.transactions, true, 0);
+  assert.match(card, /No goal/);
+  assert.doesNotMatch(card, /role="progressbar"|Goal reached|needed/);
+  snapshot = await ledger.apply("add-goal", "edit_collection", {
+    collectionId: collection.id, title: collection.title, target: 200, reason: "Set goal",
+    expectedTitle: collection.title, expectedTarget: null,
+  });
+  collection = snapshot.collections![0];
+  assert.equal(collectionProjection([collection], snapshot.transactions, 1000), 1200);
+  await assert.rejects(ledger.apply("stale-goal", "edit_collection", {
+    collectionId: collection.id, title: collection.title, target: null, reason: "Remove goal",
+    expectedTitle: collection.title, expectedTarget: null,
+  }), /changed/);
+  snapshot = await ledger.apply("remove-goal", "edit_collection", {
+    collectionId: collection.id, title: collection.title, target: null, reason: "Remove goal",
+    expectedTitle: collection.title, expectedTarget: 200,
+  });
+  assert.equal(snapshot.collections![0].target, null);
+  await assert.rejects(ledger.apply("zero-goal", "create_collection", { title: "Invalid", target: 0 }), /target/);
+});
 
 test("receipt file signatures identify supported formats", () => {
   assert.equal(receiptType(new TextEncoder().encode("%PDF-test")), "application/pdf");

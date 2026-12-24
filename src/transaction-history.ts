@@ -37,6 +37,7 @@ export type Transaction = {
   createdByPosition?: string;
   editHistory: TransactionEdit[];
   hasReceipt?: boolean;
+  collectionId?: string;
   void?: TransactionVoid;
 };
 
