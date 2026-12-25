@@ -38,6 +38,8 @@
   --font-label: "Bona Nova SC", Georgia, serif;
   --radius-small: 3px;
   --radius-card: 16px;
+  --color-page: #f5f5f7;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 12px rgb(0 0 0 / 0.05), 0 12px 32px rgb(0 0 0 / 0.05);
   font-family: var(--font-body);
   font-size: 100%;
   color: var(--color-ink);
@@ -60,6 +62,7 @@
   --color-muted: #b3aaa1;
   --color-line: #3b3733;
   --color-line-strong: #514a44;
+  --color-page: #171615;
   background: #171615;
 }
 
@@ -892,7 +895,7 @@ input:disabled {
   display: flex;
   flex-direction: column;
   min-height: 100svh;
-  background: var(--color-surface);
+  background: var(--color-page);
   overflow: auto;
 }
 
@@ -915,10 +918,6 @@ input:disabled {
 
 .dashboard--readonly div.tx-date-header {
   cursor: default;
-}
-
-.tx-item__recorded-by {
-  color: var(--color-muted);
 }
 
 .tx-item__actions {
@@ -1091,7 +1090,7 @@ input:disabled {
   display: flex;
   justify-content: flex-end;
   padding: 1rem 1.5rem;
-  background: var(--color-surface);
+  background: var(--color-page);
 }
 
 .top-nav .button {
@@ -1321,7 +1320,7 @@ input:disabled {
   border: 1px solid var(--color-line);
   border-radius: var(--radius-card);
   background: var(--color-surface);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.08);
+  box-shadow: ${SHADOW};
 }
 
 .collection-card__header,
@@ -1710,7 +1709,7 @@ input:disabled {
   background: var(--color-line);
   color: var(--color-ink);
   text-align: left;
-  transition: color 200ms ease, background-color 200ms ease, box-shadow 200ms ease;
+  transition: color 240ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 240ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .account-card__position,
@@ -1726,7 +1725,7 @@ input:disabled {
   background: linear-gradient(135deg, var(--color-red-light), var(--color-red-dark));
   content: "";
   opacity: 0;
-  transition: opacity 200ms ease;
+  transition: opacity 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .account-card:hover:not([aria-pressed="true"]) {
@@ -1735,7 +1734,7 @@ input:disabled {
 
 .account-card[aria-pressed="true"] {
   color: var(--color-white);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.16);
+  box-shadow: ${SHADOW};
 }
 
 .account-card[aria-pressed="true"]::before {
@@ -1766,7 +1765,7 @@ input:disabled {
   border-radius: 999px;
   background: transparent;
   color: var(--color-white);
-  transition: transform 200ms ease, color 200ms ease;
+  transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), color 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .account-card__menu-toggle:hover,
@@ -2219,7 +2218,11 @@ input:disabled {
   overflow: visible;
   border-radius: var(--radius-card);
   background: transparent;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.1);
+  box-shadow: ${SHADOW};
+}
+
+.tx-item-shell:not(.is-expanded) .tx-item__hover-zone {
+  display: none;
 }
 
 .tx-item__hover-zone {
@@ -2448,7 +2451,6 @@ input:disabled {
   background: var(--color-surface);
   border: 0;
   border-radius: var(--radius-card);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.06);
   touch-action: pan-y;
   transform: translateX(var(--swipe-offset, 0));
   transition: transform 180ms ease;
@@ -2572,18 +2574,25 @@ input:disabled {
   color: var(--color-red);
 }
 
-/* The label appears only while the button is hovered or focused. */
-.tx-item__copy-id-label {
-  display: none;
-  font-family: var(--font-label);
-  font-size: 0.8rem;
-  letter-spacing: 0.04em;
+/* Both lines share one cell, so swapping them on hover never changes the button's width. */
+.tx-item__copy-id-text {
+  display: grid;
+  font-size: 0.85rem;
+  text-align: left;
   white-space: nowrap;
 }
 
-.tx-item__copy-id:hover .tx-item__copy-id-label,
-.tx-item__copy-id:focus-visible .tx-item__copy-id-label {
-  display: inline;
+.tx-item__copy-id-text > span {
+  grid-area: 1 / 1;
+}
+
+.tx-item__copy-id-label,
+.tx-item__copy-id:is(:hover, :focus-visible) .tx-item__recorded-by {
+  visibility: hidden;
+}
+
+.tx-item__copy-id:is(:hover, :focus-visible) .tx-item__copy-id-label {
+  visibility: visible;
 }
 
 .tx-item__copy-id:focus-visible {
@@ -4111,7 +4120,7 @@ body.site-animate .account-card {
   flex-direction: column;
   border-radius: var(--radius-card);
   background: var(--color-surface-muted);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.1);
+  box-shadow: ${SHADOW};
 }
 
 .tx-group__header {
@@ -4157,19 +4166,19 @@ body.site-animate .account-card {
    (keyboard) or tapping a row sets .is-expanded, which drops every rule below and shows
    the normal card. */
 .transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) {
-  border-radius: 999px;
-  box-shadow: 0 1px 6px rgb(0 0 0 / 0.08);
+  border-radius: 1.4rem;
+  box-shadow: ${SHADOW};
 }
 
 .transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible))::before {
   width: 8.5rem;
-  border-radius: 0 999px 999px 0;
+  border-radius: 0 1.4rem 1.4rem 0;
 }
 
 .transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) .tx-item {
   gap: 0;
   padding: 0.5rem 1.5rem 0.5rem 1.25rem;
-  border-radius: 999px;
+  border-radius: 1.4rem;
   box-shadow: none;
 }
 
@@ -4297,12 +4306,25 @@ body.site-animate .account-card {
   color: var(--color-expense);
 }
 
-.transactions__list[data-density="compact"] :is(.tx-item-shell, .tx-item) {
-  transition: border-radius 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+/* Same timing as animateResize in dashboard.ts, so corners and height move together. */
+.transactions__list[data-density] .tx-item-shell {
+  transition: border-radius 240ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.transactions__list[data-density] .tx-item-shell::before {
+  transition: opacity 180ms ease, border-radius 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.transactions__list[data-density] .tx-item {
+  transition: transform 180ms ease, border-radius 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.transactions__list[data-density] .tx-item.is-swiping {
+  transition: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .transactions__list[data-density="compact"] :is(.tx-item-shell, .tx-item) {
+  .transactions__list[data-density] :is(.tx-item-shell, .tx-item-shell::before, .tx-item) {
     transition: none;
   }
 }

@@ -24,7 +24,6 @@ type DashboardViewState = {
   dateFrom: string;
   dateTo: string;
   collapsed: boolean;
-  compact: boolean;
   openDates: Record<string, boolean>;
   scrollX: number;
   scrollY: number;
@@ -34,8 +33,6 @@ type DashboardViewState = {
 };
 
 const MEMBER_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>';
-
-const COMPACT_STORAGE_KEY = "ledger-tx-density";
 
 const LIVE_ERROR = "Live updates are disconnected. The ledger may be out of date.";
 const REFRESH_ERROR = "Could not refresh the ledger. Retrying automatically.";
@@ -393,10 +390,9 @@ export class Dashboard {
             </div>
             <div class="transactions__view-controls">
               <button class="tx-collapse-toggle" type="button" id="tx-collapse-toggle" aria-pressed="false" title="Collapse or expand every date section">Collapse all</button>
-              <button class="tx-collapse-toggle" type="button" id="tx-compact-toggle" aria-pressed="false" title="Show each transaction as a single row; hover a row to see the full card">Compact</button>
             </div>
           </div>
-          <div class="transactions__list" id="tx-list">
+          <div class="transactions__list" id="tx-list" data-density="compact">
           </div>
           <div class="empty-state" id="tx-empty" hidden>
             <svg class="empty-state__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
@@ -873,11 +869,13 @@ export class Dashboard {
                             <p class="tx-item__desc">${escapeHtml(t.description)}</p>
                             ${grouped && memberName(t) ? `<span class="tx-item__member">${MEMBER_ICON}${escapeHtml(memberName(t))}</span>` : ""}
                             <div class="tx-item__meta">
-                              <button type="button" class="tx-item__copy-id" aria-label="Copy transaction ID">
+                              <button type="button" class="tx-item__copy-id" aria-label="Copy transaction ID${t.createdByPosition ? `. Recorded by ${escapeHtml(t.createdByPosition)}` : ""}">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
-                                <span class="tx-item__copy-id-label" aria-hidden="true">Copy transaction ID</span>
+                                <span class="tx-item__copy-id-text" aria-hidden="true">
+                                  ${t.createdByPosition ? `<span class="tx-item__recorded-by">Recorded by ${escapeHtml(t.createdByPosition)}</span>` : ""}
+                                  <span class="tx-item__copy-id-label">Copy transaction ID</span>
+                                </span>
                               </button>
-                              ${t.createdByPosition ? `<small class="tx-item__recorded-by">Recorded by ${escapeHtml(t.createdByPosition)}</small>` : ""}
                             </div>
                           </div>
                           <div class="tx-item__details">
@@ -1807,47 +1805,38 @@ export class Dashboard {
       if (collapseToggle) collapseToggle.textContent = viewState.collapsed ? "Expand all" : "Collapse all";
     }
 
-    // Compact view: one row per transaction, expanded on hover, focus or tap.
-    // The choice is remembered on this device and carried through live refreshes.
-    const compactToggle = this.root.querySelector<HTMLButtonElement>("#tx-compact-toggle");
-    const readStoredCompact = (): boolean => {
-      try {
-        return window.localStorage.getItem(COMPACT_STORAGE_KEY) === "compact";
-      } catch {
-        return false;
-      }
-    };
-    let compact = viewState?.compact ?? readStoredCompact();
+    // One row per transaction, expanded on hover, focus or tap.
     let lastSwipeAt = 0;
     const expandTimers = new WeakMap<HTMLElement, number>();
-    const syncCompactCards = (): void => {
-      list.dataset.density = compact ? "compact" : "comfortable";
-      compactToggle?.setAttribute("aria-pressed", String(compact));
-      if (compactToggle) compactToggle.textContent = compact ? "Comfortable" : "Compact";
-      list.querySelectorAll<HTMLElement>(".tx-item").forEach((card) => {
-        if (compact) card.tabIndex = 0;
-        else card.removeAttribute("tabindex");
+    const resizing = new WeakMap<HTMLElement, Animation>();
+    const animateResize = (shells: HTMLElement[], change: () => void): void => {
+      const cards = shells.map((shell) => shell.querySelector<HTMLElement>(".tx-item")!);
+      const measure = (card: HTMLElement) => {
+        const { paddingTop, paddingBottom, paddingLeft, paddingRight } = getComputedStyle(card);
+        return { height: `${card.offsetHeight}px`, paddingTop, paddingBottom, paddingLeft, paddingRight };
+      };
+      const before = cards.map(measure);
+      change();
+      if (prefersReducedMotion()) return;
+      cards.forEach((card) => resizing.get(card)?.cancel());
+      const after = cards.map(measure);
+      cards.forEach((card, index) => {
+        if (!card.offsetHeight || before[index].height === after[index].height) return;
+        resizing.set(card, card.animate(
+          [{ ...before[index], overflow: "hidden" }, { ...after[index], overflow: "hidden" }],
+          { duration: 240, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+        ));
       });
     };
     const setExpanded = (shell: HTMLElement, expanded: boolean, delay: number): void => {
       window.clearTimeout(expandTimers.get(shell));
       expandTimers.set(shell, window.setTimeout(() => {
         if (!shell.isConnected) return;
-        shell.classList.toggle("is-expanded", expanded && compact);
+        animateResize([shell], () => shell.classList.toggle("is-expanded", expanded));
       }, delay));
     };
-    compactToggle?.addEventListener("click", () => {
-      compact = !compact;
-      list.querySelectorAll<HTMLElement>(".tx-item-shell.is-expanded").forEach((shell) => shell.classList.remove("is-expanded"));
-      syncCompactCards();
-      try {
-        window.localStorage.setItem(COMPACT_STORAGE_KEY, compact ? "compact" : "comfortable");
-      } catch {
-        // The view still changes; it just will not be remembered on this device.
-      }
-    });
     list.addEventListener("pointerover", (event) => {
-      if (!compact || event.pointerType !== "mouse" || !(event.target instanceof Element)) return;
+      if (event.pointerType !== "mouse" || !(event.target instanceof Element)) return;
       const shell = event.target.closest<HTMLElement>(".tx-item-shell");
       if (shell && !shell.classList.contains("is-expanded")) setExpanded(shell, true, 120);
       else if (shell) window.clearTimeout(expandTimers.get(shell));
@@ -1860,15 +1849,17 @@ export class Dashboard {
     });
     // Touch and pen have no hover, so a tap opens or closes a row.
     list.addEventListener("click", (event) => {
-      if (!compact || !(event.target instanceof Element) || (event as PointerEvent).pointerType === "mouse") return;
+      if (!(event.target instanceof Element) || (event as PointerEvent).pointerType === "mouse") return;
       if (event.target.closest("button, a, summary") || Date.now() - lastSwipeAt < 400) return;
       const shell = event.target.closest<HTMLElement>(".tx-item-shell");
       if (!shell) return;
       const open = !shell.classList.contains("is-expanded");
-      list.querySelectorAll<HTMLElement>(".tx-item-shell.is-expanded").forEach((other) => other.classList.remove("is-expanded"));
-      shell.classList.toggle("is-expanded", open);
+      const others = [...list.querySelectorAll<HTMLElement>(".tx-item-shell.is-expanded")].filter((other) => other !== shell);
+      animateResize([...others, shell], () => {
+        others.forEach((other) => other.classList.remove("is-expanded"));
+        shell.classList.toggle("is-expanded", open);
+      });
     });
-    syncCompactCards();
 
     this.captureViewState = () => {
       const focused = document.activeElement;
@@ -1897,7 +1888,6 @@ export class Dashboard {
         dateFrom: dateFrom?.value ?? "",
         dateTo: dateTo?.value ?? "",
         collapsed: collapseToggle?.getAttribute("aria-pressed") === "true",
-        compact,
         openDates: Object.fromEntries([...list.querySelectorAll<HTMLDetailsElement>("details.tx-date-section")]
           .map((section) => [section.dataset.date ?? "", section.open])),
         scrollX: window.scrollX,
@@ -2927,7 +2917,7 @@ const toggleType = (filter: string): void => {
         section.open = !collapsed;
       });
       updateTransactionCardDensity();
-      syncCompactCards();
+      list.querySelectorAll<HTMLElement>(".tx-item").forEach((card) => { card.tabIndex = 0; });
       list.querySelectorAll<HTMLElement>(".tx-item").forEach((card) => cardObserver?.observe(card));
       list.querySelectorAll<HTMLDetailsElement>("details.tx-date-section").forEach((section) => {
         section.addEventListener("toggle", () => {
@@ -2970,6 +2960,7 @@ const toggleType = (filter: string): void => {
         card.addEventListener("pointerdown", (event) => {
           if (
             !event.isPrimary ||
+            !shell.classList.contains("is-expanded") ||
             (event.pointerType === "mouse" && event.button !== 0) ||
             (event.target instanceof Element && event.target.closest("summary, button, a"))
           ) {
