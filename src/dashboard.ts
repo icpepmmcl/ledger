@@ -482,7 +482,7 @@ export class Dashboard {
             <p class="account-form__error" role="alert" hidden></p>
             <button class="button button--primary" type="submit">Save receipt</button>
             <div class="receipt-upload-progress" role="progressbar" aria-label="Receipt upload" aria-valuemin="0"
-              aria-valuemax="100" tabindex="-1" hidden><span>Uploading receipt…</span></div>
+              aria-valuemax="100" tabindex="-1" hidden><span class="receipt-upload-progress__text"><span class="receipt-upload-progress__label" aria-live="polite">Uploading receipt…</span><small class="receipt-upload-progress__hint">Keep this window open until it finishes.</small></span></div>
           </form>
         </dialog>
         <dialog class="edit-modal" id="transaction-actions-modal" aria-labelledby="transaction-actions-title">
@@ -760,7 +760,7 @@ export class Dashboard {
               <button class="button transaction-form__back" id="transaction-back" type="button" hidden>Back</button>
               <button class="button button--primary" id="transaction-submit" type="submit">Next</button>
               <div class="receipt-upload-progress" id="transaction-receipt-progress" role="progressbar" aria-label="Receipt upload"
-                aria-valuemin="0" aria-valuemax="100" tabindex="-1" hidden><span>Creating transaction…</span></div>
+                aria-valuemin="0" aria-valuemax="100" tabindex="-1" hidden><span class="receipt-upload-progress__text"><span class="receipt-upload-progress__label" aria-live="polite">Saving transaction…</span><small class="receipt-upload-progress__hint">Keep this window open until it finishes.</small></span></div>
             </div>
           </form>
         </dialog>
@@ -1304,7 +1304,6 @@ export class Dashboard {
     const transactionReceiptName = this.root.querySelector<HTMLElement>("#transaction-receipt-name")!;
     const transactionReceiptError = this.root.querySelector<HTMLElement>("#transaction-receipt-error")!;
     const transactionReceiptProgress = this.root.querySelector<HTMLElement>("#transaction-receipt-progress")!;
-    const transactionReceiptProgressLabel = transactionReceiptProgress.querySelector<HTMLElement>("span")!;
     const transactionProgress = this.root.querySelector<HTMLElement>("#transaction-progress")!;
     const transactionBack = this.root.querySelector<HTMLButtonElement>("#transaction-back")!;
     const transactionSubmit = this.root.querySelector<HTMLButtonElement>("#transaction-submit")!;
@@ -1611,7 +1610,9 @@ export class Dashboard {
           transactionReceiptFile.focus();
           return;
         }
-        const { id: _id, ...payload } = input;
+        // Use the category as stored (matching existing capitalisation), not the raw text.
+        const { id: _id, ...rawPayload } = input;
+        const payload = { ...rawPayload, category: result.transaction.category ?? "" };
         const collectionId = transactionType === "income" ? transactionCollection?.value() : "";
         const payer = memberField && !memberField.hidden ? transactionMember!.value() : "";
         const link = { collectionId, ...(payer ? { memberId: payer === SPONSOR ? "" : payer } : {}) };
@@ -1634,22 +1635,11 @@ export class Dashboard {
       close.disabled = true;
       transactionSubmit.hidden = true;
       transactionReceiptProgress.hidden = false;
-      transactionReceiptProgress.removeAttribute("aria-valuenow");
-      transactionReceiptProgress.style.setProperty("--receipt-progress", "0%");
-      transactionReceiptProgressLabel.textContent = creation.transactionCreated ? "Uploading receipt…" : "Creating transaction…";
+      setUploadStage(transactionReceiptProgress, creation.transactionCreated ? "uploading" : "saving");
       transactionReceiptProgress.focus();
       try {
-        const snapshot = await creation.save((percent) => {
-          if (percent === null) {
-            transactionReceiptProgress.removeAttribute("aria-valuenow");
-            transactionReceiptProgressLabel.textContent = "Uploading receipt…";
-          } else {
-            transactionReceiptProgress.style.setProperty("--receipt-progress", `${percent}%`);
-            transactionReceiptProgress.setAttribute("aria-valuenow", String(percent));
-            transactionReceiptProgressLabel.textContent = percent === 100
-              ? "Uploaded 100% — saving receipt…" : `Uploading receipt… ${percent}%`;
-          }
-        });
+        const snapshot = await creation.save((percent) =>
+          setUploadStage(transactionReceiptProgress, percent === 100 ? "confirming" : "uploading", percent));
         if (!this.active || !transactionModal.isConnected) return;
         this.setSnapshot(snapshot);
         transactionCreation = null;
@@ -2372,7 +2362,6 @@ const toggleType = (filter: string): void => {
     const receiptReasonField = this.root.querySelector<HTMLElement>("#receipt-reason-field")!;
     const receiptError = receiptForm.querySelector<HTMLElement>(".account-form__error")!;
     const receiptProgress = receiptForm.querySelector<HTMLElement>(".receipt-upload-progress")!;
-    const receiptProgressLabel = receiptProgress.querySelector<HTMLElement>("span")!;
     const receiptFields = receiptForm.querySelectorAll<HTMLElement>(".account-form__field");
     const editCategoryForm = this.root.querySelector<HTMLFormElement>("#edit-category-form")!;
     const editCategory = this.root.querySelector<HTMLInputElement>("#edit-category")!;
@@ -2474,27 +2463,15 @@ const toggleType = (filter: string): void => {
       const close = editModal.querySelector<HTMLButtonElement>(".edit-modal__close")!;
       submit.hidden = true;
       receiptProgress.hidden = false;
-      receiptProgress.style.setProperty("--receipt-progress", "0%");
-      receiptProgress.removeAttribute("aria-valuenow");
-      receiptProgressLabel.textContent = "Uploading receipt…";
+      setUploadStage(receiptProgress, "uploading");
       receiptProgress.focus();
       close.disabled = true;
       if (editKind) editKind.inert = true;
       const preventCancel = (cancel: Event): void => cancel.preventDefault();
       editModal.addEventListener("cancel", preventCancel);
       try {
-        const snapshot = await this.ledger.setReceipt(receiptRequestId, transaction.id, input, (percent) => {
-          if (percent === null) {
-            receiptProgress.removeAttribute("aria-valuenow");
-            receiptProgressLabel.textContent = "Uploading receipt…";
-            return;
-          }
-          receiptProgress.style.setProperty("--receipt-progress", `${percent}%`);
-          receiptProgress.setAttribute("aria-valuenow", String(percent));
-          receiptProgressLabel.textContent = percent === 100
-            ? "Uploaded 100% — saving receipt…"
-            : `Uploading receipt… ${percent}%`;
-        });
+        const snapshot = await this.ledger.setReceipt(receiptRequestId, transaction.id, input, (percent) =>
+          setUploadStage(receiptProgress, percent === 100 ? "confirming" : "uploading", percent));
         if (!this.active || !editModal.isConnected) return;
         this.setSnapshot(snapshot);
         editModal.close();
@@ -2663,7 +2640,10 @@ const toggleType = (filter: string): void => {
         editError.hidden = false;
         return;
       }
-      if (!await this.save("edit_transaction", { transactionId: transaction.id, amount: editAmount.valueAsNumber, reason: editReason.value }, editForm, editModal)) return;
+      if (!await this.save("edit_transaction", {
+        transactionId: transaction.id, amount: editAmount.valueAsNumber, reason: editReason.value,
+        expectedAmount: transaction.amount,
+      }, editForm, editModal)) return;
       editModal.close();
       this.cleanupDashboard?.();
       this.cleanupDashboard = null;
@@ -2961,6 +2941,30 @@ const toggleType = (filter: string): void => {
     queueMicrotask(() => this.sync?.resume());
   }
 
+}
+
+type UploadStage = "saving" | "uploading" | "confirming";
+
+// Shows the current step. The bar fills only for a known upload percentage; other steps sweep.
+function setUploadStage(progress: HTMLElement, stage: UploadStage, percent: number | null = null): void {
+  const label = progress.querySelector<HTMLElement>(".receipt-upload-progress__label")!;
+  const hint = progress.querySelector<HTMLElement>(".receipt-upload-progress__hint")!;
+  const measured = stage === "uploading" && percent !== null;
+  progress.classList.toggle("is-indeterminate", !measured);
+  if (measured) {
+    progress.style.setProperty("--receipt-progress", `${percent}%`);
+    progress.setAttribute("aria-valuenow", String(percent));
+  } else {
+    progress.style.removeProperty("--receipt-progress");
+    progress.removeAttribute("aria-valuenow");
+  }
+  label.textContent = stage === "saving" ? "Saving transaction…"
+    : stage === "confirming" ? "Confirming with the ledger…"
+    : measured ? `Uploading receipt… ${percent}%`
+    : "Uploading receipt…";
+  hint.textContent = stage === "confirming"
+    ? "This can take a few seconds."
+    : "Keep this window open until it finishes.";
 }
 
 function animateTransactionItems(items: HTMLElement[]): void {

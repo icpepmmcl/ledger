@@ -334,7 +334,7 @@ export class SupabaseLedger {
   }
 
   private async receiptRequest(form: FormData): Promise<{ data: unknown; response?: Response }> {
-    const { data, error, response } = await this.client.functions.invoke("ledger-receipts", { body: form, timeout: 60_000 });
+    const { data, error, response } = await this.client.functions.invoke("ledger-receipts", { body: form, timeout: 180_000 });
     if (error) {
       let message = "Could not confirm the receipt. Retry without changing the form.";
       if (response) {

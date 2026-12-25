@@ -141,8 +141,8 @@ test("sends receipts to the Edge Function and downloads the returned file", asyn
         const form = init?.body as FormData;
         calls.push(form);
         if (form.get("action") === "view") {
-          return new Response("%PDF-example", {
-            headers: { "Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename*=UTF-8''receipt.pdf" },
+          return new Response("image bytes", {
+            headers: { "Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename*=UTF-8''receipt.png" },
           });
         }
         return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json" } });
@@ -162,8 +162,8 @@ test("sends receipts to the Edge Function and downloads the returned file", asyn
   assert.equal(await uploaded.text(), "image bytes");
   const receipt = await ledger.getReceipt("transaction", "42");
   assert.equal(calls[1].get("versionId"), "42");
-  assert.equal(receipt.name, "receipt.pdf");
-  assert.equal(await receipt.blob.text(), "%PDF-example");
+  assert.equal(receipt.name, "receipt.png");
+  assert.equal(await receipt.blob.text(), "image bytes");
 });
 
 test("names uploaded images after the transaction regardless of their original filename", async () => {

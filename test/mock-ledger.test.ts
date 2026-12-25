@@ -158,6 +158,22 @@ test("mock receipts preserve balances, track changes and retry idempotently", as
   }), /does not match/);
 });
 
+test("amount edits are rejected when the transaction changed since it was shown", async () => {
+  const ledger = new MockLedger();
+  const first = await ledger.apply("amount-1", "edit_transaction", {
+    transactionId: "mock-income", amount: 150, reason: "Correct", expectedAmount: 100,
+  });
+  assert.equal(first.transactions.find((entry) => entry.id === "mock-income")!.amount, 150);
+  await assert.rejects(ledger.apply("amount-2", "edit_transaction", {
+    transactionId: "mock-income", amount: 120, reason: "Also correct", expectedAmount: 100,
+  }), /changed/);
+  // A retry of the same request returns the original result instead of failing.
+  const replay = await ledger.apply("amount-1", "edit_transaction", {
+    transactionId: "mock-income", amount: 150, reason: "Correct", expectedAmount: 100,
+  });
+  assert.equal(replay.transactions.find((entry) => entry.id === "mock-income")!.amount, 150);
+});
+
 test("mock receipts enforce the 10 MB limit", async () => {
   const ledger = new MockLedger();
   const bytes = new Uint8Array(MAX_RECEIPT_BYTES);

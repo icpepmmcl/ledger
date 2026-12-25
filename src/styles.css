@@ -218,6 +218,41 @@ input:disabled {
   content: "";
 }
 
+.receipt-upload-progress__text {
+  display: grid;
+  justify-items: center;
+  gap: 0.15rem;
+  padding: 0.4rem 0.9rem;
+  text-align: center;
+}
+
+.receipt-upload-progress__hint {
+  font-size: 0.8rem;
+  opacity: 0.85;
+}
+
+.receipt-upload-progress.is-indeterminate::before {
+  width: 35%;
+  animation: receipt-upload-sweep 1.4s ease-in-out infinite;
+}
+
+@keyframes receipt-upload-sweep {
+  from {
+    left: -35%;
+  }
+  to {
+    left: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .receipt-upload-progress.is-indeterminate::before {
+    left: 0;
+    width: 100%;
+    animation: none;
+  }
+}
+
 #receipt-form > .button[hidden],
 #transaction-submit[hidden],
 .receipt-upload-progress[hidden],

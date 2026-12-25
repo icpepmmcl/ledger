@@ -148,13 +148,15 @@ export function renderLogin(
     try {
       const { error } = await signInWithUsername(client.auth, username, password);
       if (error) {
-        showToast("Wrong username or password", "error");
+        // Rejected credentials come back as 4xx; anything else is a connection or server problem.
+        const rejected = typeof error.status === "number" && error.status >= 400 && error.status < 500;
+        showToast(rejected ? "Wrong username or password" : "Could not sign in. Check your connection and try again.", "error");
         setSubmitting(button, false);
       }
       // On success the session change switches to the dashboard, so the
       // button simply stays in its loading state until then.
     } catch {
-      showToast("Wrong username or password", "error");
+      showToast("Could not sign in. Check your connection and try again.", "error");
       setSubmitting(button, false);
     }
   });

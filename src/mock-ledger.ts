@@ -345,6 +345,10 @@ export class MockLedger implements Ledger {
           createdByPosition: "Mock officer",
         });
       } else {
+        if (payload.expectedAmount !== undefined &&
+            Math.round(number(payload.expectedAmount) * 100) !== Math.round(next.transactions[index].amount * 100)) {
+          return fail("The transaction changed. Refresh it before editing.");
+        }
         const result = editTransaction(next.wallets, next.transactions[index], number(payload.amount), text(payload.reason));
         if (result.error !== undefined) return fail(result.error);
         const history = result.transaction.editHistory;

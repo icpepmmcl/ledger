@@ -43,7 +43,7 @@ Mock testing does not verify the real database, permissions, Drive integration, 
 - Archive a collection explicitly from its menu; it shows **Complete** if its goal was reached and **Archived** otherwise. Archived collections remain visible with their history, cannot receive new links until restored, and do not affect projections. A collection can be deleted only when it has no linked transactions, including voided entries; deletion hides the collection while preserving its audit history.
 - Income can exceed a goal. The collection shows the excess, while the actual income remains in the ledger and balance. Use the grand-total card's controls to view the projected total when at least one active collection has a goal. It adds remaining goals to the current grand total, excludes archived collections and collections without goals, and assumes no other balance changes. It is an estimate, not a balance.
 
-New receipts accept JPEG, PNG, or WebP files up to 10 MB. Existing PDFs remain viewable. New uploads use the transaction ID as their filename, with an extension matching the file type. Replacements can share a filename; their retained versions are separate files. Files are served through the signed-in ledger, without public Drive sharing.
+Receipts accept JPEG, PNG, or WebP files up to 10 MB. Uploads use the transaction ID as their filename, with an extension matching the file type. Replacements can share a filename; their retained versions are separate files. Files are served through the signed-in ledger, without public Drive sharing.
 
 Upload progress measures the transfer to the receipt service. After it reaches 100%, saving continues until the service confirms the receipt.
 
@@ -84,7 +84,7 @@ Officers sign in through Supabase. The separately configured Google account belo
 5. Apply the separately managed editor authorization and receipt database changes, then deploy the `ledger-receipts` Edge Function with JWT verification enabled. Deploy the app after the backend is ready.
 6. Test upload, replacement, history, viewing, editor and non-editor access, retries, and realtime updates in a separate project and Drive folder before production.
 
-The separately managed Edge Function must enforce the same JPEG, PNG, and WebP upload allowlist. Keep PDF support for viewing existing receipts. Deploying only the frontend does not prevent unsupported uploads to an older function.
+The separately managed Edge Function must enforce the same JPEG, PNG, and WebP upload allowlist. Deploying only the frontend does not prevent unsupported uploads to an older function.
 
 The service checks file signatures and size, but does not fully validate or scan file contents. A matching image signature does not guarantee a safe file.
 
