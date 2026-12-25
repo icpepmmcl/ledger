@@ -261,7 +261,7 @@ export class Dashboard {
               playsinline
             ></video>
           </div>
-          ${hasProjection ? `<div class="grand-total__slides" role="group" aria-label="Balance views">
+          ${hasProjection ? `<div class="grand-total__slides" role="group" aria-label="Balance views" data-active-slide="${this.totalSlide}">
               <button type="button" class="grand-total__slide-control" data-total-slide="current" aria-label="Show grand total" aria-pressed="${this.totalSlide === "current"}"></button>
               <button type="button" class="grand-total__slide-control" data-total-slide="projected" aria-label="Show projected amount" aria-pressed="${this.totalSlide === "projected"}"></button>
             </div>` : ""}
@@ -273,7 +273,7 @@ export class Dashboard {
             ${hasProjection ? `<div class="grand-total__panel" data-total-panel="projected"${this.totalSlide !== "projected" ? " hidden" : ""}>
               <div class="grand-total__label">Projected Amount</div>
               <p class="grand-total__amount">₱${collectionProjection(this.collections, this.transactions, grandTotal).toLocaleString()}</p>
-              <p class="grand-total__projection">If active collection goals are met, assuming no other balance changes.${this.collections.some((collection) => !collection.archived && collection.target === null) ? " Collections without goals are excluded." : ""}</p>
+              <p class="grand-total__projection">If active goals are met, with no other balance changes.${this.collections.some((collection) => !collection.archived && collection.target === null) ? " Collections without goals are excluded." : ""}</p>
             </div>` : ""}
           </div>
         </div>
@@ -798,6 +798,10 @@ export class Dashboard {
                     </div>
                   `
                   ).join("")}
+                  ${this.canWrite && date >= EARLIEST_LEDGER_DATE ? `
+                    <button class="tx-date-add tx-date-add-card" type="button" aria-label="Add transaction for ${formatDateLabel(date)}">
+                      <span class="tx-date-add-card__plus" aria-hidden="true">+</span>
+                    </button>` : ""}
                 </div>
               </details>
             `;
@@ -805,8 +809,14 @@ export class Dashboard {
     };
 
     const totalControls = this.root.querySelectorAll<HTMLButtonElement>("[data-total-slide]");
+    const totalSlides = this.root.querySelector<HTMLElement>(".grand-total__slides");
+    const totalContent = this.root.querySelector<HTMLElement>(".grand-total-card__content--slides");
     totalControls.forEach((button) => button.addEventListener("click", () => {
-      this.totalSlide = button.dataset.totalSlide === "projected" ? "projected" : "current";
+      const nextSlide = button.dataset.totalSlide === "projected" ? "projected" : "current";
+      if (nextSlide === this.totalSlide) return;
+      this.totalSlide = nextSlide;
+      if (totalSlides) totalSlides.dataset.activeSlide = nextSlide;
+      if (totalContent) totalContent.dataset.slideTransition = nextSlide;
       totalControls.forEach((control) => control.setAttribute("aria-pressed", String(control.dataset.totalSlide === this.totalSlide)));
       this.root.querySelectorAll<HTMLElement>("[data-total-panel]").forEach((panel) => {
         panel.hidden = panel.dataset.totalPanel !== this.totalSlide;
@@ -1756,6 +1766,8 @@ export class Dashboard {
           sectionVisible > 0 || emptyDateMatches || (!rawTerm && items.length > 0) ? "" : "none";
         const count = section.querySelector<HTMLElement>(".tx-date-count");
         if (count) count.textContent = `${sectionVisible} item${sectionVisible === 1 ? "" : "s"}`;
+        const addCard = section.querySelector<HTMLButtonElement>(".tx-date-add-card");
+        if (addCard) addCard.hidden = sectionVisible === 0;
         if (section instanceof HTMLDetailsElement && section.open) {
           animateTransactionItems(entering);
         }

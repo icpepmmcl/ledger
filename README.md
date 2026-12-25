@@ -34,7 +34,7 @@ Mock testing does not verify the real database, permissions, Drive integration, 
 ## Using the ledger
 
 - Create an account with at least one nonzero opening balance. Use its menu to add wallets; `Cash` must be available.
-- Use the action menu to record income, expenses, or transfers, then attach a required receipt. Income and expense categories are optional on supported backends. Balances are derived from transactions, and the backend rejects changes that would make a historical balance negative.
+- Use the action menu to record income, expenses, or transfers, then attach a required receipt. A date section's + opens the same menu with that date selected. Income and expense categories are optional on supported backends. Balances are derived from transactions, and the backend rejects changes that would make a historical balance negative.
 - Edit an amount or category with a reason; the change is recorded in history. To correct a mistaken entry, use **Void** and provide a reason. Voids retain history, remove the balance effect, and cannot be undone. Record actual refunds as separate transactions.
 - To add or replace a receipt, open **Edit** and select **Receipt**. Replacements require a reason. Use **View receipt** on the card or in its history.
 - Use the copy icon before **Recorded by** to copy a transaction's ID. Production IDs are UUIDs; mock IDs are for testing only.
