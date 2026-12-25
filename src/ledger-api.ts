@@ -10,6 +10,7 @@ export type LedgerSnapshot = {
   receiptsEnabled?: boolean;
   transactionReceiptCreationEnabled?: boolean;
   categoryEditsEnabled?: boolean;
+  titleEditsEnabled?: boolean;
   collectionsEnabled?: boolean;
   collectionGoalsOptional?: boolean;
   collectionLifecycleEnabled?: boolean;
@@ -115,8 +116,12 @@ function amount(value: unknown): number {
 
 function parseEdit(value: unknown): TransactionEdit {
   const entry = object(value);
-  if (entry.kind !== undefined && entry.kind !== "amount" && entry.kind !== "receipt" && entry.kind !== "category") {
+  if (entry.kind !== undefined && entry.kind !== "amount" && entry.kind !== "receipt" && entry.kind !== "category" &&
+      entry.kind !== "title") {
     throw new Error("The ledger response contains an invalid edit type.");
+  }
+  if (entry.kind === "title" && typeof entry.titleValue !== "string") {
+    throw new Error("The ledger response contains an invalid title edit.");
   }
   if (entry.kind === "receipt" && (typeof entry.receiptVersionId !== "string" || !/^[1-9]\d{0,18}$/.test(entry.receiptVersionId))) {
     throw new Error("The ledger response contains an invalid receipt version.");
@@ -131,6 +136,7 @@ function parseEdit(value: unknown): TransactionEdit {
     ...(entry.kind === "category"
       ? { kind: "category" as const, category: entry.category == null ? null : text(entry.category) }
       : {}),
+    ...(entry.kind === "title" ? { kind: "title" as const, titleValue: text(entry.titleValue) } : {}),
   };
 }
 
@@ -150,6 +156,9 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
   }
   if (data.categoryEditsEnabled !== undefined && typeof data.categoryEditsEnabled !== "boolean") {
     throw new Error("The ledger response contains invalid category edit capability.");
+  }
+  if (data.titleEditsEnabled !== undefined && typeof data.titleEditsEnabled !== "boolean") {
+    throw new Error("The ledger response contains invalid title edit capability.");
   }
   if (data.collectionsEnabled !== undefined && typeof data.collectionsEnabled !== "boolean") {
     throw new Error("The ledger response contains invalid collection capability.");
@@ -292,7 +301,8 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
     canWrite: data.canWrite, voidEnabled: data.voidEnabled === true,
     receiptsEnabled: data.receiptsEnabled === true,
     transactionReceiptCreationEnabled: data.transactionReceiptCreationEnabled === true,
-    categoryEditsEnabled: data.categoryEditsEnabled === true, collectionsEnabled: data.collectionsEnabled === true,
+    categoryEditsEnabled: data.categoryEditsEnabled === true, titleEditsEnabled: data.titleEditsEnabled === true,
+    collectionsEnabled: data.collectionsEnabled === true,
     collectionGoalsOptional: data.collectionGoalsOptional === true, collectionLifecycleEnabled: data.collectionLifecycleEnabled === true,
     collectionMembersEnabled: data.collectionMembersEnabled === true, collections,
     ...(typeof data.officerPosition === "string" ? { officerPosition: data.officerPosition } : {}), wallets, transactions,

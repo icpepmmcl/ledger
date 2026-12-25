@@ -259,6 +259,25 @@ test("mock ledger creates an uncategorized transaction and records category edit
   assert.equal(snapshot.transactions.at(-1)?.editHistory.at(-1)?.category, null);
 });
 
+test("mock ledger renames transactions and rejects stale titles", async () => {
+  const ledger = new MockLedger();
+  let snapshot = await ledger.apply("titled", "create_transaction", {
+    date, type: "income", description: "Dues", amount: 25, category: "", walletId: "mock-cash", toWalletId: "",
+  });
+  const transaction = snapshot.transactions.at(-1)!;
+  snapshot = await ledger.apply("rename", "edit_transaction", {
+    transactionId: transaction.id, title: "Membership dues", expectedTitle: "Dues", reason: "Clearer name",
+  });
+  const renamed = snapshot.transactions.at(-1)!;
+  assert.equal(renamed.description, "Membership dues");
+  assert.equal(renamed.amount, 25);
+  assert.equal(renamed.editHistory.at(-1)?.kind, "title");
+  assert.equal(renamed.editHistory.at(-1)?.titleValue, "Membership dues");
+  await assert.rejects(ledger.apply("stale-title", "edit_transaction", {
+    transactionId: transaction.id, title: "Other", expectedTitle: "Dues", reason: "Stale",
+  }), /changed/);
+});
+
 test("retries transaction creation and receipt upload without creating duplicates", async () => {
   class RetryLedger extends MockLedger {
     creationIds: string[] = [];

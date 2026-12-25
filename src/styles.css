@@ -961,24 +961,12 @@ input:disabled {
 .edit-kind::before {
   position: absolute;
   inset: 0.2rem auto 0.2rem 0.2rem;
-  width: calc((100% - 0.4rem) / 2);
+  width: calc((100% - 0.4rem) / var(--edit-count, 2));
   border-radius: 999px;
   background: var(--color-red);
   content: "";
+  transform: translateX(calc(var(--edit-index, 0) * 100%));
   transition: transform 220ms ease;
-}
-
-.edit-kind[data-edit-count="3"]::before {
-  width: calc((100% - 0.4rem) / 3);
-}
-
-.edit-kind[data-selection="category"]::before,
-.edit-kind[data-selection="receipt"][data-edit-count="2"]::before {
-  transform: translateX(100%);
-}
-
-.edit-kind[data-selection="receipt"][data-edit-count="3"]::before {
-  transform: translateX(200%);
 }
 
 .edit-kind__option[hidden] {

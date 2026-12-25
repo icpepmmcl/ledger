@@ -2,9 +2,10 @@ import { escapeHtml } from "./accounts.ts";
 
 export type TransactionEdit = {
   description: string;
-  kind?: "amount" | "receipt" | "category";
+  kind?: "amount" | "receipt" | "category" | "title";
   receiptVersionId?: string;
   category?: string | null;
+  titleValue?: string;
   // Amount after this edit, not the adjustment itself.
   amount: number;
   createdAt?: string;
@@ -77,7 +78,7 @@ export function renderTransactionHistory(transaction: Transaction): string {
     <span class="tx-item__history-line" aria-hidden="true"></span>
     <details class="tx-item__history-dropdown">
       <summary>
-        <span>Edit history</span>
+        <span>History</span>
         <span class="tx-item__history-count">${entries.length}</span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
       </summary>
@@ -93,6 +94,8 @@ export function renderTransactionHistory(transaction: Transaction): string {
                 </span>
                 ${entry.kind === "receipt"
                   ? entry.receiptVersionId ? `<button type="button" class="tx-receipt-button" data-receipt-action="view" data-transaction-id="${escapeHtml(transaction.id)}" data-receipt-version-id="${escapeHtml(entry.receiptVersionId)}">View receipt</button>` : ""
+                  : entry.kind === "title"
+                  ? `<span class="tx-item__history-category">Renamed to ${escapeHtml(entry.titleValue ?? "")}</span>`
                   : entry.kind === "category"
                   ? `<span class="tx-item__history-category">${entry.category ? escapeHtml(entry.category) : "Category removed"}</span>`
                   : `<span class="tx-item__history-amount ${transaction.type}">${formatHistoryAmount(entry.amount, index === 0)}</span>`}

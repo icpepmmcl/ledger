@@ -9,7 +9,7 @@ import { EARLIEST_LEDGER_DATE, firstAvailableMonth, formatDateLabel, ledgerToday
 import { formatTransactionAmount, renderTransactionHistory, renderTransactionVoid, type Transaction } from "./transaction-history";
 import { createPickerPopup, renderSearchPicker, renderTransactionPicker, setupSearchPicker, setupTransactionPicker } from "./transaction-picker";
 import { matchesTransactionSearch, matchingSearchMonths } from "./transaction-search";
-import { createTransaction, editTransaction, editTransactionCategory, expenseTransactionWallets, transactionCategories, transactionWallets } from "./transactions";
+import { createTransaction, editTransaction, editTransactionCategory, editTransactionTitle, expenseTransactionWallets, transactionCategories, transactionWallets } from "./transactions";
 import { MAX_RECEIPT_BYTES, RECEIPT_TYPES, RECEIPT_UPLOAD_ERROR } from "./receipt-validation";
 import { collectionProjection, membersError, membersGoal, parseMemberNames, renderCollection, type Collection, type CollectionMember } from "./collections";
 import { TransactionReceiptCreation } from "./transaction-receipt";
@@ -60,6 +60,7 @@ export class Dashboard {
   private receiptsEnabled = false;
   private transactionReceiptCreationEnabled = false;
   private categoryEditsEnabled = false;
+  private titleEditsEnabled = false;
   private active = false;
   private saving = false;
   private sync: LedgerSync<LedgerSnapshot> | null = null;
@@ -93,6 +94,7 @@ export class Dashboard {
     this.receiptsEnabled = snapshot.receiptsEnabled === true;
     this.transactionReceiptCreationEnabled = snapshot.transactionReceiptCreationEnabled === true;
     this.categoryEditsEnabled = snapshot.categoryEditsEnabled === true;
+    this.titleEditsEnabled = snapshot.titleEditsEnabled === true;
   }
 
   private async save(action: LedgerAction, payload: Record<string, unknown>, form: HTMLFormElement, modal: HTMLDialogElement): Promise<boolean> {
@@ -174,6 +176,7 @@ export class Dashboard {
         if (JSON.stringify(snapshot) === JSON.stringify({
           canWrite: this.canWrite, voidEnabled: this.voidEnabled, receiptsEnabled: this.receiptsEnabled,
           transactionReceiptCreationEnabled: this.transactionReceiptCreationEnabled, categoryEditsEnabled: this.categoryEditsEnabled,
+          titleEditsEnabled: this.titleEditsEnabled,
           collectionsEnabled: this.collectionsEnabled, collectionGoalsOptional: this.collectionGoalsOptional,
           collectionLifecycleEnabled: this.collectionLifecycleEnabled,
           collectionMembersEnabled: this.collectionMembersEnabled, collections: this.collections,
@@ -422,8 +425,9 @@ export class Dashboard {
             <h2 id="edit-modal-title">Edit transaction</h2>
             <button class="edit-modal__close" type="button" aria-label="Close edit dialog">×</button>
           </div>
-          <div class="edit-kind" role="group" aria-label="What to edit" data-selection="amount" data-edit-count="${this.receiptsEnabled ? "3" : "2"}">
+          <div class="edit-kind" role="group" aria-label="What to edit">
             <button type="button" class="edit-kind__option" id="edit-kind-amount" aria-pressed="true">Amount</button>
+            ${this.titleEditsEnabled ? '<button type="button" class="edit-kind__option" id="edit-kind-title" aria-pressed="false">Title</button>' : ""}
             <button type="button" class="edit-kind__option" id="edit-kind-category" aria-pressed="false">Category</button>
             ${this.receiptsEnabled ? '<button type="button" class="edit-kind__option" id="edit-kind-receipt" aria-pressed="false">Receipt</button>' : ""}
           </div>
@@ -442,6 +446,18 @@ export class Dashboard {
             </div>
             <p class="account-form__error" role="alert" hidden></p>
             <button class="button button--primary" type="submit">Save edit</button>
+          </form>
+          <form class="account-form" id="edit-title-form" hidden>
+            <div class="account-form__field">
+              <label for="edit-title">Title</label>
+              <input id="edit-title" type="text" maxlength="200" required />
+            </div>
+            <div class="account-form__field">
+              <label for="edit-title-reason">Reason</label>
+              <input id="edit-title-reason" type="text" placeholder="e.g. Corrected description" required />
+            </div>
+            <p class="account-form__error" role="alert" hidden></p>
+            <button class="button button--primary" type="submit">Save title</button>
           </form>
           <form class="account-form" id="edit-category-form" hidden>
             <div class="account-form__field">
@@ -492,7 +508,7 @@ export class Dashboard {
           </div>
           <div class="transaction-actions">
             <button class="transaction-actions__option" type="button" id="action-edit">
-              <span><strong>Edit transaction</strong><small>${this.categoryEditsEnabled ? `Edit the amount or category${this.receiptsEnabled ? ", or manage a receipt" : ""}` : this.receiptsEnabled ? "Correct the amount or manage a receipt" : "Correct the amount and add a reason"}</small></span><span aria-hidden="true">›</span>
+              <span><strong>Edit transaction</strong><small>${this.categoryEditsEnabled ? `Edit the amount${this.titleEditsEnabled ? ", title" : ""} or category${this.receiptsEnabled ? ", or manage a receipt" : ""}` : this.receiptsEnabled ? "Correct the amount or manage a receipt" : "Correct the amount and add a reason"}</small></span><span aria-hidden="true">›</span>
             </button>
             ${this.collectionsEnabled ? `<button class="transaction-actions__option" type="button" id="action-collection" hidden>
               <span><strong>Add to collection</strong><small>Link this income to a collection</small></span><span aria-hidden="true">›</span>
@@ -2363,6 +2379,11 @@ const toggleType = (filter: string): void => {
     const receiptError = receiptForm.querySelector<HTMLElement>(".account-form__error")!;
     const receiptProgress = receiptForm.querySelector<HTMLElement>(".receipt-upload-progress")!;
     const receiptFields = receiptForm.querySelectorAll<HTMLElement>(".account-form__field");
+    const editKindTitle = this.root.querySelector<HTMLButtonElement>("#edit-kind-title");
+    const editTitleForm = this.root.querySelector<HTMLFormElement>("#edit-title-form")!;
+    const editTitle = this.root.querySelector<HTMLInputElement>("#edit-title")!;
+    const editTitleReason = this.root.querySelector<HTMLInputElement>("#edit-title-reason")!;
+    const editTitleError = editTitleForm.querySelector<HTMLElement>(".account-form__error")!;
     const editCategoryForm = this.root.querySelector<HTMLFormElement>("#edit-category-form")!;
     const editCategory = this.root.querySelector<HTMLInputElement>("#edit-category")!;
     const editCategoryReason = this.root.querySelector<HTMLInputElement>("#edit-category-reason")!;
@@ -2384,16 +2405,29 @@ const toggleType = (filter: string): void => {
       receiptReason.required = transaction.hasReceipt === true;
       receiptError.hidden = true;
     };
-    const selectEditKind = (kind: "amount" | "category" | "receipt"): void => {
+    // Sizes and positions the sliding highlight from the options currently shown.
+    // Returns how many options are visible.
+    const updateEditKindIndicator = (): number => {
+      if (!editKind) return 0;
+      const options = [...editKind.querySelectorAll<HTMLButtonElement>(".edit-kind__option")].filter((option) => !option.hidden);
+      const index = Math.max(0, options.findIndex((option) => option.getAttribute("aria-pressed") === "true"));
+      editKind.style.setProperty("--edit-count", String(options.length));
+      editKind.style.setProperty("--edit-index", String(index));
+      return options.length;
+    };
+    const selectEditKind = (kind: "amount" | "title" | "category" | "receipt"): void => {
       editForm.hidden = kind !== "amount";
+      editTitleForm.hidden = kind !== "title";
       editCategoryForm.hidden = kind !== "category";
       receiptForm.hidden = kind !== "receipt";
-      if (editKind) editKind.dataset.selection = kind;
       editKindAmount?.setAttribute("aria-pressed", String(kind === "amount"));
+      editKindTitle?.setAttribute("aria-pressed", String(kind === "title"));
       editKindCategory.setAttribute("aria-pressed", String(kind === "category"));
       editKindReceipt?.setAttribute("aria-pressed", String(kind === "receipt"));
+      updateEditKindIndicator();
     };
     editKindAmount?.addEventListener("click", () => selectEditKind("amount"));
+    editKindTitle?.addEventListener("click", () => selectEditKind("title"));
     editKindCategory.addEventListener("click", () => selectEditKind("category"));
     editKindReceipt?.addEventListener("click", () => selectEditKind("receipt"));
     const selectReceiptFile = (file: File | null): void => {
@@ -2523,6 +2557,31 @@ const toggleType = (filter: string): void => {
       this.renderDashboard(transaction.date);
       showToast("Category updated.", "info");
     });
+    editTitleForm.addEventListener("input", () => { editTitleError.hidden = true; });
+    editTitleForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const transaction = this.transactions.find((item) => item.id === editingTransactionId);
+      if (!transaction) {
+        editTitleError.textContent = "The transaction could not be found.";
+        editTitleError.hidden = false;
+        return;
+      }
+      const result = editTransactionTitle(transaction, editTitle.value, editTitleReason.value);
+      if (result.error !== undefined) {
+        editTitleError.textContent = result.error;
+        editTitleError.hidden = false;
+        return;
+      }
+      if (!await this.save("edit_transaction", {
+        transactionId: transaction.id, title: editTitle.value.trim(), expectedTitle: transaction.description,
+        reason: editTitleReason.value,
+      }, editTitleForm, editModal)) return;
+      editModal.close();
+      this.cleanupDashboard?.();
+      this.cleanupDashboard = null;
+      this.renderDashboard(transaction.date);
+      showToast("Title updated.", "info");
+    });
     const openEditModal = (card: HTMLElement): void => {
       const transaction = this.transactions.find((item) => item.id === card.dataset.transactionId);
       if (!transaction || transaction.void) {
@@ -2536,14 +2595,13 @@ const toggleType = (filter: string): void => {
       selectEditKind("amount");
       editAmount.value = String(transaction.amount);
       editCategory.value = transaction.category ?? "";
+      editTitleForm.reset();
+      editTitle.value = transaction.description;
+      editTitleError.hidden = true;
       editError.hidden = true;
       editCategoryError.hidden = true;
       editKindCategory.hidden = transaction.type === "transfer" || !this.categoryEditsEnabled;
-      if (editKind) {
-        const count = 1 + Number(!editKindCategory.hidden) + Number(this.receiptsEnabled);
-        editKind.hidden = count === 1;
-        editKind.dataset.editCount = String(count);
-      }
+      if (editKind) editKind.hidden = updateEditKindIndicator() === 1;
       this.root.querySelector<HTMLElement>("#edit-modal-title")!.textContent = `Edit ${transaction.description}`;
       editModal.showModal();
       if (!window.matchMedia("(pointer: coarse)").matches) editAmount.focus();

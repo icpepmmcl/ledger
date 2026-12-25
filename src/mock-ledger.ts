@@ -3,7 +3,7 @@ import type { Catalog } from "./catalog.ts";
 import { LedgerRequestError, type Ledger, type LedgerAction, type LedgerSnapshot, type ReceiptInput } from "./ledger-api.ts";
 import { EARLIEST_LEDGER_DATE, ledgerToday, monthDates, monthIndex } from "./transaction-calendar.ts";
 import type { Transaction } from "./transaction-history.ts";
-import { createInitialBalanceTransactions, createTransaction, editTransaction, type TransactionInput } from "./transactions.ts";
+import { createInitialBalanceTransactions, createTransaction, editTransaction, editTransactionTitle, type TransactionInput } from "./transactions.ts";
 import { memberAssignmentError, membersError, membersGoal, type CollectionMember } from "./collections.ts";
 import { MAX_RECEIPT_BYTES, RECEIPT_TYPES, RECEIPT_UPLOAD_ERROR, receiptFilename, receiptType } from "./receipt-validation.ts";
 
@@ -96,7 +96,7 @@ export class MockLedger implements Ledger {
     });
     this.snapshot = {
       canWrite: true, voidEnabled: true, receiptsEnabled: true, transactionReceiptCreationEnabled: true,
-      categoryEditsEnabled: true, collectionsEnabled: true, collectionGoalsOptional: true, collectionLifecycleEnabled: true, collectionMembersEnabled: true, collections: [], officerPosition: "Mock officer", wallets: [wallet],
+      categoryEditsEnabled: true, titleEditsEnabled: true, collectionsEnabled: true, collectionGoalsOptional: true, collectionLifecycleEnabled: true, collectionMembersEnabled: true, collections: [], officerPosition: "Mock officer", wallets: [wallet],
       transactions: [...openingTransactions([{ ...wallet, balance: 900 }], openingDate), sampleIncome],
     };
   }
@@ -324,7 +324,16 @@ export class MockLedger implements Ledger {
     } else if (action === "edit_transaction") {
       const index = next.transactions.findIndex((transaction) => transaction.id === payload.transactionId);
       if (index < 0) return fail("The mock transaction could not be found.");
-      if (typeof payload.category === "string" || payload.category === null) {
+      if (typeof payload.title === "string") {
+        const transaction = next.transactions[index];
+        if (transaction.void) return fail("The transaction was not found or is voided.");
+        if (transaction.description !== payload.expectedTitle) return fail("The transaction changed. Refresh it before editing.");
+        const result = editTransactionTitle(transaction, payload.title, text(payload.reason));
+        if (result.error !== undefined) return fail(result.error);
+        const history = result.transaction.editHistory;
+        history[history.length - 1] = { ...history[history.length - 1], createdBy: "mock-officer", createdByPosition: "Mock officer" };
+        next.transactions[index] = result.transaction;
+      } else if (typeof payload.category === "string" || payload.category === null) {
         const transaction = next.transactions[index];
         if ((transaction.category ?? null) !== payload.expectedCategory) return fail("The transaction changed. Refresh it before editing.");
         const category = typeof payload.category === "string" ? payload.category : "";

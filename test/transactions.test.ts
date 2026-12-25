@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Wallet } from "../src/accounts.ts";
 import type { Transaction } from "../src/transaction-history.ts";
-import { createInitialBalanceTransactions, createTransaction, editTransaction, editTransactionCategory, expenseTransactionWallets, transactionCategories, transactionWallets, type TransactionInput } from "../src/transactions.ts";
+import { createInitialBalanceTransactions, createTransaction, editTransaction, editTransactionCategory, editTransactionTitle, expenseTransactionWallets, transactionCategories, transactionWallets, type TransactionInput } from "../src/transactions.ts";
 
 const wallets: Wallet[] = [
   { id: "1", name: "Treasurer Cash", position: "Treasurer", type: "Cash", balance: 100 },
@@ -159,6 +159,20 @@ test("allows transactions without categories and edits categories with history",
   const removed = editTransactionCategory(categorized.transaction!, "", "No category applies");
   assert.equal(removed.transaction?.category, undefined);
   assert.equal(removed.transaction?.editHistory[1].category, null);
+});
+
+test("renames transactions with history and rejects empty or unchanged titles", () => {
+  const created = createTransaction(wallets, transactions, input);
+  const renamed = editTransactionTitle(created.transaction!, "  Membership fees  ", "Clearer title");
+  assert.equal(renamed.transaction?.description, "Membership fees");
+  assert.equal(renamed.transaction?.amount, created.transaction?.amount);
+  assert.equal(renamed.transaction?.editHistory[0].kind, "title");
+  assert.equal(renamed.transaction?.editHistory[0].titleValue, "Membership fees");
+  assert.equal(renamed.transaction?.editHistory[0].description, "Clearer title");
+  assert.match(editTransactionTitle(created.transaction!, "   ", "Reason").error!, /title/);
+  assert.match(editTransactionTitle(created.transaction!, input.description, "Reason").error!, /different/);
+  assert.match(editTransactionTitle(created.transaction!, "Membership fees", " ").error!, /reason/);
+  assert.match(editTransactionTitle(created.transaction!, "x".repeat(201), "Reason").error!, /200/);
 });
 
 test("rejects invalid entries and only offers wallets belonging to visible cards", () => {

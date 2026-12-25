@@ -130,6 +130,33 @@ export function editTransactionCategory(
   };
 }
 
+export function editTransactionTitle(
+  transaction: Transaction,
+  title: string,
+  reason: string,
+): { transaction: Transaction; error?: never } | { error: string; transaction?: never } {
+  if (transaction.void) return { error: "Voided transactions cannot be edited." };
+  const description = reason.trim();
+  if (!description) return { error: "Enter a reason for the edit." };
+  const nextTitle = title.trim();
+  if (!nextTitle) return { error: "Enter a title." };
+  if (nextTitle.length > 200) return { error: "Enter a title up to 200 characters." };
+  if (nextTitle === transaction.description) return { error: "Enter a title different from the current title." };
+  return {
+    transaction: {
+      ...transaction,
+      description: nextTitle,
+      editHistory: [...transaction.editHistory, {
+        description,
+        kind: "title",
+        titleValue: nextTitle,
+        amount: transaction.amount,
+        createdAt: new Date().toISOString(),
+      }],
+    },
+  };
+}
+
 export function createTransaction(
   wallets: readonly Wallet[],
   transactions: readonly Transaction[],

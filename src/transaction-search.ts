@@ -5,7 +5,7 @@ import { formatHistoryAmount, formatTransactionAmount, transactionHistoryEntries
 export function matchesTransactionSearch(transaction: Transaction, rawTerm: string): boolean {
   const history = transactionHistoryEntries(transaction);
   const historyText = history.length === 0 ? [] : [
-    "Edit history",
+    "History",
     String(history.length),
     ...history.flatMap((entry, index) => [
       entry.description,
