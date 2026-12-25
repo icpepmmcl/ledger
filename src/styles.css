@@ -4165,38 +4165,38 @@ body.site-animate .account-card {
    A compact row is one line: title on the left, amount on the right. Hovering, focusing
    (keyboard) or tapping a row sets .is-expanded, which drops every rule below and shows
    the normal card. */
-.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) {
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded) {
   border-radius: 1.4rem;
   box-shadow: var(--shadow-card);
 }
 
-.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible))::before {
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded)::before {
   width: 8.5rem;
   border-radius: 0 1.4rem 1.4rem 0;
 }
 
-.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) .tx-item {
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded) .tx-item {
   gap: 0;
   padding: 0.5rem 1.5rem 0.5rem 1.25rem;
   border-radius: 1.4rem;
   box-shadow: none;
 }
 
-.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) .tx-item__top {
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded) .tx-item__top {
   align-items: center;
   gap: 1rem;
   min-height: 0;
   padding-top: 0;
 }
 
-.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) .tx-item__main {
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded) .tx-item__main {
   flex-direction: row;
   justify-content: flex-start;
   align-items: center;
   gap: 0.6rem;
 }
 
-.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) .tx-item__desc {
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded) .tx-item__desc {
   min-width: 0;
   overflow: hidden;
   font-size: 1.1rem;
@@ -4206,14 +4206,14 @@ body.site-animate .account-card {
   white-space: nowrap;
 }
 
-.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) .tx-item__category {
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded) .tx-item__category {
   order: 2;
   flex: none;
   padding: 0.1rem 0.5rem;
   font-size: 0.65rem;
 }
 
-.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) .tx-item__member {
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded) .tx-item__member {
   order: 3;
   flex: 0 1 auto;
   overflow: hidden;
@@ -4222,18 +4222,18 @@ body.site-animate .account-card {
   white-space: nowrap;
 }
 
-.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) .tx-item__amount {
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded) .tx-item__amount {
   font-size: 1.2rem;
 }
 
-.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) :is(
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded) :is(
   .tx-item__meta, .tx-item__wallet, .tx-item__actions, .tx-item__history, .tx-item__void-details,
   .tx-item__banners, .tx-item__drag-hint
 ) {
   display: none;
 }
 
-.transactions__list[data-density="compact"] .tx-item-shell--voided:not(.is-expanded):not(:has(:focus-visible)) .tx-item__desc::after {
+.transactions__list[data-density="compact"] .tx-item-shell--voided:not(.is-expanded) .tx-item__desc::after {
   margin-left: 0.6rem;
   color: var(--color-muted);
   content: "Voided";
@@ -4259,7 +4259,7 @@ body.site-animate .account-card {
   }
 }
 
-.transactions__list[data-density="compact"] .tx-item-shell:is(.is-expanded, :has(:focus-visible)) .tx-item > :not(.tx-item__top) {
+.transactions__list[data-density="compact"] .tx-item-shell.is-expanded .tx-item > :not(.tx-item__top) {
   animation: tx-expand 160ms ease-out;
 }
 
@@ -4279,24 +4279,24 @@ body.site-animate .account-card {
   padding: 0;
 }
 
-.transactions__list[data-density="compact"] .tx-group__body > .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)),
-.transactions__list[data-density="compact"] .tx-group__body > .tx-item-shell:not(.is-expanded):not(:has(:focus-visible))::before,
-.transactions__list[data-density="compact"] .tx-group__body > .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) .tx-item {
+.transactions__list[data-density="compact"] .tx-group__body > .tx-item-shell:not(.is-expanded),
+.transactions__list[data-density="compact"] .tx-group__body > .tx-item-shell:not(.is-expanded)::before,
+.transactions__list[data-density="compact"] .tx-group__body > .tx-item-shell:not(.is-expanded) .tx-item {
   border-radius: 0;
   box-shadow: none;
 }
 
-.transactions__list[data-density="compact"] .tx-group__body > .tx-item-shell:not(:first-child):not(.is-expanded):not(:has(:focus-visible)) {
+.transactions__list[data-density="compact"] .tx-group__body > .tx-item-shell:not(:first-child):not(.is-expanded) {
   border-top: 1px solid var(--color-line);
 }
 
-.transactions__list[data-density="compact"] .tx-group__body > .tx-item-shell:is(.is-expanded, :has(:focus-visible)) {
+.transactions__list[data-density="compact"] .tx-group__body > .tx-item-shell.is-expanded {
   width: calc(100% - 1rem);
   margin: 0.5rem auto;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .transactions__list[data-density="compact"] .tx-item-shell:is(.is-expanded, :has(:focus-visible)) .tx-item > :not(.tx-item__top) {
+  .transactions__list[data-density="compact"] .tx-item-shell.is-expanded .tx-item > :not(.tx-item__top) {
     animation: none;
   }
 }

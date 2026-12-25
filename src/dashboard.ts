@@ -1809,23 +1809,51 @@ export class Dashboard {
     let lastSwipeAt = 0;
     const expandTimers = new WeakMap<HTMLElement, number>();
     const resizing = new WeakMap<HTMLElement, Animation>();
+    const TIMING = { duration: 240, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" };
+    const GLIDING = ".tx-item__category, .tx-item__desc, .tx-item__member, .tx-item__amount";
+    // Position within the card, so the card's own movement is not counted twice.
+    const place = (element: HTMLElement, card: HTMLElement) => {
+      const box = element.getBoundingClientRect();
+      const origin = card.getBoundingClientRect();
+      return { x: box.left - origin.left, y: box.top - origin.top, size: parseFloat(getComputedStyle(element).fontSize) };
+    };
     const animateResize = (shells: HTMLElement[], change: () => void): void => {
-      const cards = shells.map((shell) => shell.querySelector<HTMLElement>(".tx-item")!);
-      const measure = (card: HTMLElement) => {
+      const items = shells.map((shell) => {
+        const card = shell.querySelector<HTMLElement>(".tx-item")!;
+        return { shell, card, parts: [...card.querySelectorAll<HTMLElement>(GLIDING)] };
+      });
+      const measure = ({ shell, card }: (typeof items)[number]) => {
         const { paddingTop, paddingBottom, paddingLeft, paddingRight } = getComputedStyle(card);
-        return { height: `${card.offsetHeight}px`, paddingTop, paddingBottom, paddingLeft, paddingRight };
+        const { marginTop, marginBottom } = getComputedStyle(shell);
+        return {
+          card: { height: `${card.offsetHeight}px`, paddingTop, paddingBottom, paddingLeft, paddingRight },
+          shell: { width: `${shell.offsetWidth}px`, marginTop, marginBottom },
+        };
       };
-      const before = cards.map(measure);
+      const before = items.map((item) => ({ ...measure(item), parts: item.parts.map((part) => place(part, item.card)) }));
       change();
       if (prefersReducedMotion()) return;
-      cards.forEach((card) => resizing.get(card)?.cancel());
-      const after = cards.map(measure);
-      cards.forEach((card, index) => {
-        if (!card.offsetHeight || before[index].height === after[index].height) return;
-        resizing.set(card, card.animate(
-          [{ ...before[index], overflow: "hidden" }, { ...after[index], overflow: "hidden" }],
-          { duration: 240, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
-        ));
+      items.forEach(({ shell, card, parts }) => {
+        [shell, card, ...parts].forEach((element) => resizing.get(element)?.cancel());
+        card.classList.toggle("is-tall", card.offsetHeight >= 180);
+      });
+      const after = items.map(measure);
+      items.forEach(({ shell, card, parts }, index) => {
+        const from = before[index];
+        const to = after[index];
+        if (!card.offsetHeight || from.card.height === to.card.height) return;
+        resizing.set(card, card.animate([{ ...from.card, overflow: "hidden" }, { ...to.card, overflow: "hidden" }], TIMING));
+        resizing.set(shell, shell.animate([from.shell, to.shell], TIMING));
+        // Measured with the animations on their first frame, so each part starts exactly where it was.
+        parts.forEach((part, partIndex) => {
+          const old = from.parts[partIndex];
+          const now = place(part, card);
+          if (!part.offsetWidth || !old.size) return;
+          resizing.set(part, part.animate([
+            { transformOrigin: "0 0", transform: `translate(${old.x - now.x}px, ${old.y - now.y}px) scale(${old.size / now.size})` },
+            { transformOrigin: "0 0", transform: "none" },
+          ], TIMING));
+        });
       });
     };
     const setExpanded = (shell: HTMLElement, expanded: boolean, delay: number): void => {
@@ -1845,7 +1873,19 @@ export class Dashboard {
       if (event.pointerType !== "mouse" || !(event.target instanceof Element)) return;
       const shell = event.target.closest<HTMLElement>(".tx-item-shell");
       if (!shell || (event.relatedTarget instanceof Node && shell.contains(event.relatedTarget))) return;
+      if (shell.querySelector(":focus-visible")) return;
       setExpanded(shell, false, 60);
+    });
+    list.addEventListener("focusin", (event) => {
+      if (!(event.target instanceof HTMLElement) || !event.target.matches(":focus-visible")) return;
+      const shell = event.target.closest<HTMLElement>(".tx-item-shell");
+      if (shell && !shell.classList.contains("is-expanded")) setExpanded(shell, true, 0);
+    });
+    list.addEventListener("focusout", (event) => {
+      if (!(event.target instanceof Element)) return;
+      const shell = event.target.closest<HTMLElement>(".tx-item-shell");
+      if (!shell || (event.relatedTarget instanceof Node && shell.contains(event.relatedTarget))) return;
+      if (!shell.matches(":hover")) setExpanded(shell, false, 0);
     });
     // Touch and pen have no hover, so a tap opens or closes a row.
     list.addEventListener("click", (event) => {
@@ -2867,7 +2907,7 @@ const toggleType = (filter: string): void => {
 
     const updateTransactionCardDensity = (): void => {
       list.querySelectorAll<HTMLElement>(".tx-item").forEach((card) => {
-        card.classList.toggle("is-tall", card.offsetHeight >= 180);
+        if (resizing.get(card)?.playState !== "running") card.classList.toggle("is-tall", card.offsetHeight >= 180);
       });
     };
     const cardObserver = "ResizeObserver" in window
