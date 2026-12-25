@@ -2187,10 +2187,8 @@ input:disabled {
   width: 2rem;
   height: 2rem;
   place-items: center;
-  border-radius: 50%;
-  background: var(--color-red);
-  color: var(--color-white);
-  font-size: 1.5rem;
+  color: var(--color-red);
+  font-size: 1.75rem;
   line-height: 1;
 }
 
@@ -2428,7 +2426,7 @@ input:disabled {
   gap: 0.9rem;
   padding: 1.25rem 2.5rem 1.25rem 1.75rem;
   background: var(--color-surface);
-  border: 1px solid var(--color-line);
+  border: 0;
   border-radius: var(--radius-card);
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.06);
   touch-action: pan-y;
@@ -2655,6 +2653,16 @@ input:disabled {
 .account-form legend {
   font-size: 1.15rem;
   line-height: 1.2;
+}
+
+.form-optional {
+  margin-left: 0.25rem;
+  color: var(--color-muted);
+  font-family: var(--font-display);
+  font-size: 0.8em;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: 0.02em;
 }
 
 .account-form__amounts {

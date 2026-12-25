@@ -530,7 +530,7 @@ export class Dashboard {
             <div class="transaction-form__step" id="collection-details">
             <div class="account-form__field"><label for="collection-title">Title</label><input id="collection-title" maxlength="200" required /></div>
             <div class="account-form__field">
-              <label for="collection-target">Goal${this.collectionGoalsOptional ? " (optional)" : ""}</label>
+              <label for="collection-target">Goal${this.collectionGoalsOptional ? ' <span class="form-optional">optional</span>' : ""}</label>
               <div class="amount-input">
                 <span aria-hidden="true">₱</span>
                 <input id="collection-target" type="number" inputmode="decimal" min="0.01" step="0.01" aria-label="Goal in PHP"${this.collectionGoalsOptional || this.collectionMembersEnabled ? "" : " required"} />
@@ -539,7 +539,7 @@ export class Dashboard {
             </div>
             </div>
             ${this.collectionMembersEnabled ? `<div class="transaction-form__step" id="collection-people" hidden>
-              <h3 id="collection-people-heading" tabindex="-1">People (optional)</h3>
+              <h3 id="collection-people-heading" tabindex="-1">People <span class="form-optional">optional</span></h3>
               <div class="account-form__field">
                 <label for="collection-names">Names, one per line</label>
                 <textarea id="collection-names" rows="4" placeholder="Juan Dela Cruz&#10;Maria Santos"></textarea>
@@ -726,10 +726,10 @@ export class Dashboard {
                 <input id="transaction-date" type="date" min="${EARLIEST_LEDGER_DATE}" max="${todayKey}" required />
               </div>
               <div class="account-form__field" id="transaction-category-field">
-                <label for="transaction-category">Category</label>
+                <label for="transaction-category">Category${this.categoryEditsEnabled ? ' <span class="form-optional">optional</span>' : ""}</label>
                 <div class="account-position" id="transaction-category-picker">
                   <input id="transaction-category" type="text" role="combobox" aria-autocomplete="list"
-                    aria-controls="transaction-categories" aria-expanded="false" autocomplete="off" placeholder="Search or add a category${this.categoryEditsEnabled ? " (optional)" : ""}" />
+                    aria-controls="transaction-categories" aria-expanded="false" autocomplete="off" placeholder="Search or add a category" />
                   <div class="account-position__list" id="transaction-categories" role="listbox" aria-label="Categories" hidden>
                     ${transactionCategories(this.transactions).map((category, index) => `<div class="account-position__option" id="transaction-category-option-${index}" role="option" aria-selected="false">${escapeHtml(category)}</div>`).join("")}
                   </div>
@@ -737,7 +737,7 @@ export class Dashboard {
                 <span class="account-form__hint">Search an existing category or enter a new one.</span>
               </div>
               ${this.collectionsEnabled ? `<div class="account-form__field" id="transaction-collection-field" hidden>
-                <label id="transaction-collection-label" for="transaction-collection">Collection (optional)</label>
+                <label id="transaction-collection-label" for="transaction-collection">Collection <span class="form-optional">optional</span></label>
                 ${renderTransactionPicker("transaction-collection", "None", [{ value: "", label: "None" }, ...this.collections.filter((c) => !c.archived).map((c) => ({ value: c.id, label: c.title }))], false)}
               </div>` : ""}
               ${this.collectionMembersEnabled ? `<div class="account-form__field" id="transaction-member-field" hidden>
