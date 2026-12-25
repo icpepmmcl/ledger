@@ -157,6 +157,37 @@ export function editTransactionTitle(
   };
 }
 
+export function editTransactionDate(
+  transaction: Transaction,
+  date: string,
+  reason: string,
+  earliest: string,
+  today: string,
+): { transaction: Transaction; error?: never } | { error: string; transaction?: never } {
+  if (transaction.void) return { error: "Voided transactions cannot be edited." };
+  const description = reason.trim();
+  if (!description) return { error: "Enter a reason for the edit." };
+  // Round-trip the date so impossible days such as 2026-02-30 are rejected rather than rolled over.
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) {
+    return { error: "Select a valid date." };
+  }
+  if (date < earliest || date > today) return { error: `Select a date between ${earliest} and today.` };
+  if (date === transaction.date) return { error: "Enter a date different from the current date." };
+  return {
+    transaction: {
+      ...transaction,
+      date,
+      editHistory: [...transaction.editHistory, {
+        description,
+        kind: "date",
+        dateValue: date,
+        amount: transaction.amount,
+        createdAt: new Date().toISOString(),
+      }],
+    },
+  };
+}
+
 export function createTransaction(
   wallets: readonly Wallet[],
   transactions: readonly Transaction[],

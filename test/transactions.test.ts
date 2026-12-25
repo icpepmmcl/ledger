@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Wallet } from "../src/accounts.ts";
 import type { Transaction } from "../src/transaction-history.ts";
-import { createInitialBalanceTransactions, createTransaction, editTransaction, editTransactionCategory, editTransactionTitle, expenseTransactionWallets, transactionCategories, transactionWallets, type TransactionInput } from "../src/transactions.ts";
+import { createInitialBalanceTransactions, createTransaction, editTransaction, editTransactionCategory, editTransactionDate, editTransactionTitle, expenseTransactionWallets, transactionCategories, transactionWallets, type TransactionInput } from "../src/transactions.ts";
 
 const wallets: Wallet[] = [
   { id: "1", name: "Treasurer Cash", position: "Treasurer", type: "Cash", balance: 100 },
@@ -159,6 +159,23 @@ test("allows transactions without categories and edits categories with history",
   const removed = editTransactionCategory(categorized.transaction!, "", "No category applies");
   assert.equal(removed.transaction?.category, undefined);
   assert.equal(removed.transaction?.editHistory[1].category, null);
+});
+
+test("moves transactions to a valid date with history and rejects invalid dates", () => {
+  const created = createTransaction(wallets, transactions, input);
+  const moved = editTransactionDate(created.transaction!, "2026-08-05", "Recorded late", "2026-08-01", "2026-12-31");
+  assert.equal(moved.transaction?.date, "2026-08-05");
+  assert.equal(moved.transaction?.amount, created.transaction?.amount);
+  assert.equal(moved.transaction?.editHistory[0].kind, "date");
+  assert.equal(moved.transaction?.editHistory[0].dateValue, "2026-08-05");
+  assert.equal(moved.transaction?.editHistory[0].description, "Recorded late");
+
+  const same = created.transaction!.date;
+  assert.match(editTransactionDate(created.transaction!, same, "Reason", "2026-08-01", "2026-12-31").error!, /different/);
+  assert.match(editTransactionDate(created.transaction!, "2026-07-31", "Reason", "2026-08-01", "2026-12-31").error!, /between/);
+  assert.match(editTransactionDate(created.transaction!, "2027-01-01", "Reason", "2026-08-01", "2026-12-31").error!, /between/);
+  assert.match(editTransactionDate(created.transaction!, "2026-02-30", "Reason", "2026-08-01", "2026-12-31").error!, /valid/);
+  assert.match(editTransactionDate(created.transaction!, "2026-08-05", " ", "2026-08-01", "2026-12-31").error!, /reason/);
 });
 
 test("renames transactions with history and rejects empty or unchanged titles", () => {

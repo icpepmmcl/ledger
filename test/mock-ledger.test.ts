@@ -278,6 +278,26 @@ test("mock ledger renames transactions and rejects stale titles", async () => {
   }), /changed/);
 });
 
+test("mock ledger moves transactions to another date and rejects stale dates", async () => {
+  const ledger = new MockLedger();
+  let snapshot = await ledger.apply("dated", "create_transaction", {
+    date, type: "income", description: "Dues", amount: 25, category: "", walletId: "mock-cash", toWalletId: "",
+  });
+  const transaction = snapshot.transactions.at(-1)!;
+  const target = date === "2026-08-01" ? "2026-08-02" : "2026-08-01";
+  snapshot = await ledger.apply("move", "edit_transaction", {
+    transactionId: transaction.id, date: target, expectedDate: date, reason: "Wrong day",
+  });
+  const moved = snapshot.transactions.find((entry) => entry.id === transaction.id)!;
+  assert.equal(moved.date, target);
+  assert.equal(moved.amount, 25);
+  assert.equal(moved.editHistory.at(-1)?.kind, "date");
+  assert.equal(moved.editHistory.at(-1)?.dateValue, target);
+  await assert.rejects(ledger.apply("stale-date", "edit_transaction", {
+    transactionId: transaction.id, date, expectedDate: date, reason: "Stale",
+  }), /changed/);
+});
+
 test("retries transaction creation and receipt upload without creating duplicates", async () => {
   class RetryLedger extends MockLedger {
     creationIds: string[] = [];
