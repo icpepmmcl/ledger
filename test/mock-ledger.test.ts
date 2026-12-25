@@ -3,7 +3,7 @@ import test from "node:test";
 import { isMockEnvironment, MockLedger } from "../src/mock-ledger.ts";
 import { ledgerToday, monthDates, monthIndex } from "../src/transaction-calendar.ts";
 import { MAX_RECEIPT_BYTES, receiptType } from "../src/receipt-validation.ts";
-import { collectionProjection, collectionTotal, renderCollection } from "../src/collections.ts";
+import { collectionProjection, collectionTotal, memberTotal, membersError, parseMemberNames, renderCollection } from "../src/collections.ts";
 import { LedgerRequestError, type LedgerAction, type ReceiptInput } from "../src/ledger-api.ts";
 import { TransactionReceiptCreation } from "../src/transaction-receipt.ts";
 
@@ -387,4 +387,70 @@ test("voids both sides of a transfer and rejects stale or unsafe voids", async (
   });
   assert.equal(snapshot.wallets.find((wallet) => wallet.id === "mock-cash")?.balance, 1000);
   assert.equal(snapshot.wallets.find((wallet) => wallet.id === freshDestination.id)?.balance, 0);
+});
+
+test("collection people set the goal, track each person, and keep sponsor money separate", async () => {
+  const ledger = new MockLedger();
+  let snapshot = await ledger.apply("people-create", "create_collection", {
+    title: "Shirts", target: null, acceptsSponsors: true,
+    members: [{ name: "Ana", goal: 100 }, { name: " Ben ", goal: 150.5 }],
+  });
+  let collection = snapshot.collections![0];
+  assert.equal(collection.target, 250.5);
+  const [ana, ben] = collection.members!;
+  assert.equal(ben.name, "Ben");
+
+  snapshot = await ledger.apply("people-link", "set_transaction_collection", {
+    transactionId: "mock-income", collectionId: collection.id, memberId: ana.id,
+    expectedCollectionId: "", expectedMemberId: "", reason: "Paid",
+  });
+  snapshot = await ledger.apply("people-sponsor", "create_collected_income", {
+    date: snapshot.transactions.find((entry) => entry.id === "mock-income")!.date, type: "income",
+    description: "Sponsor", amount: 40, category: "", walletId: "mock-cash", toWalletId: "",
+    collectionId: collection.id, memberId: "",
+  });
+  collection = snapshot.collections![0];
+  assert.equal(memberTotal(collection, snapshot.transactions, ana.id), 100);
+  assert.equal(memberTotal(collection, snapshot.transactions, ben.id), 0);
+  assert.equal(memberTotal(collection, snapshot.transactions), 40);
+  assert.equal(collectionTotal(collection, snapshot.transactions), 140);
+  const card = renderCollection(collection, snapshot.transactions, true, 0);
+  assert.match(card, />1\/2 paid</);
+  assert.match(card, />Sponsors</);
+  assert.match(card, /Ana · /);
+
+  snapshot = await ledger.apply("people-move", "set_transaction_collection", {
+    transactionId: "mock-income", collectionId: collection.id, memberId: ben.id,
+    expectedCollectionId: collection.id, expectedMemberId: ana.id, reason: "Wrong person",
+  });
+  assert.equal(memberTotal(collection, snapshot.transactions, ben.id), 100);
+  collection = snapshot.collections![0];
+
+  const edit = { collectionId: collection.id, title: collection.title, target: null, reason: "Change people",
+    expectedTitle: collection.title, expectedTarget: collection.target };
+  await assert.rejects(ledger.apply("people-remove-linked", "edit_collection", { ...edit, members: [ana] }), /cannot be removed/);
+  snapshot = await ledger.apply("people-rename", "edit_collection", {
+    ...edit, members: [{ ...ben, name: "Benjamin" }], acceptsSponsors: false,
+  });
+  assert.equal(snapshot.collections![0].target, 150.5);
+  assert.equal(snapshot.collections![0].members![0].id, ben.id);
+});
+
+test("collections with people require a listed person unless sponsors are allowed", async () => {
+  const ledger = new MockLedger();
+  const snapshot = await ledger.apply("strict-create", "create_collection", {
+    title: "Dues", target: null, members: [{ name: "Ana", goal: 50 }],
+  });
+  const collectionId = snapshot.collections![0].id;
+  const link = { transactionId: "mock-income", collectionId, expectedCollectionId: "", expectedMemberId: "", reason: "Paid" };
+  await assert.rejects(ledger.apply("strict-none", "set_transaction_collection", link), /Select a person/);
+  await assert.rejects(ledger.apply("strict-unknown", "set_transaction_collection", { ...link, memberId: "nobody" }), /in this collection/);
+});
+
+test("pasted member lists are trimmed and validated", () => {
+  assert.deepEqual(parseMemberNames(" Ana \r\n\nBen\n"), ["Ana", "Ben"]);
+  assert.match(membersError([{ name: "Ana", goal: 1 }, { name: "ana", goal: 1 }])!, /more than once/);
+  assert.match(membersError([{ name: "Ana", goal: 0 }])!, /above zero/);
+  assert.match(membersError([{ name: "Ana", goal: Number.NaN }])!, /above zero/);
+  assert.equal(membersError([{ name: "Ana", goal: 10.25 }]), null);
 });

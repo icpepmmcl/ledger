@@ -13,6 +13,7 @@ export type LedgerSnapshot = {
   collectionsEnabled?: boolean;
   collectionGoalsOptional?: boolean;
   collectionLifecycleEnabled?: boolean;
+  collectionMembersEnabled?: boolean;
   collections?: Collection[];
   officerPosition?: string;
   wallets: Wallet[];
@@ -159,6 +160,9 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
   if (data.collectionLifecycleEnabled !== undefined && typeof data.collectionLifecycleEnabled !== "boolean") {
     throw new Error("The ledger response contains invalid collection lifecycle capability.");
   }
+  if (data.collectionMembersEnabled !== undefined && typeof data.collectionMembersEnabled !== "boolean") {
+    throw new Error("The ledger response contains invalid collection people capability.");
+  }
   if (data.officerPosition !== undefined && data.officerPosition !== null &&
       (typeof data.officerPosition !== "string" || !data.officerPosition.trim())) {
     throw new Error("The ledger response contains an invalid officer position.");
@@ -174,8 +178,24 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
     if (data.collectionLifecycleEnabled === true && typeof entry.archived !== "boolean") {
       throw new Error("The ledger response contains an invalid collection archive state.");
     }
+    let people: Pick<Collection, "members" | "acceptsSponsors"> = {};
+    if (data.collectionMembersEnabled === true) {
+      if (!Array.isArray(entry.members) || typeof entry.acceptsSponsors !== "boolean") {
+        throw new Error("The ledger response contains invalid collection people.");
+      }
+      const members = entry.members.map((value) => {
+        const member = object(value);
+        const goal = amount(member.goal);
+        if (goal <= 0) throw new Error("The ledger response contains an invalid person amount.");
+        return { id: text(member.id), name: text(member.name), goal };
+      });
+      if (new Set(members.map((member) => member.id)).size !== members.length) {
+        throw new Error("The ledger response contains duplicate people.");
+      }
+      people = { members, acceptsSponsors: entry.acceptsSponsors };
+    }
     return {
-      id: text(entry.id), title: text(entry.title), target, archived: entry.archived === true,
+      id: text(entry.id), title: text(entry.title), target, archived: entry.archived === true, ...people,
       editHistory: entry.editHistory.map((value) => {
         const edit = object(value);
         const createdAt = text(edit.createdAt);
@@ -228,6 +248,14 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
         throw new Error("The ledger response references an invalid collection.");
       }
     }
+    if (data.collectionMembersEnabled === true && entry.collectionMemberId !== undefined && entry.collectionMemberId !== null) {
+      const memberId = text(entry.collectionMemberId);
+      const collection = collections.find((item) => item.id === transaction.collectionId);
+      if (!collection?.members?.some((member) => member.id === memberId)) {
+        throw new Error("The ledger response references an invalid collection person.");
+      }
+      transaction.collectionMemberId = memberId;
+    }
     if (entry.void !== undefined && entry.void !== null) {
       const voidEntry = object(entry.void);
       transaction.void = {
@@ -265,7 +293,8 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
     receiptsEnabled: data.receiptsEnabled === true,
     transactionReceiptCreationEnabled: data.transactionReceiptCreationEnabled === true,
     categoryEditsEnabled: data.categoryEditsEnabled === true, collectionsEnabled: data.collectionsEnabled === true,
-    collectionGoalsOptional: data.collectionGoalsOptional === true, collectionLifecycleEnabled: data.collectionLifecycleEnabled === true, collections,
+    collectionGoalsOptional: data.collectionGoalsOptional === true, collectionLifecycleEnabled: data.collectionLifecycleEnabled === true,
+    collectionMembersEnabled: data.collectionMembersEnabled === true, collections,
     ...(typeof data.officerPosition === "string" ? { officerPosition: data.officerPosition } : {}), wallets, transactions,
   };
 }

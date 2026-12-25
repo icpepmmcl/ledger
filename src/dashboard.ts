@@ -7,11 +7,11 @@ import { dismissToast, showToast } from "./notifications";
 import { asset, GRADIENT_URL, renderSocialLinks } from "./shared-ui";
 import { EARLIEST_LEDGER_DATE, firstAvailableMonth, formatDateLabel, ledgerToday, millisecondsUntilLedgerTomorrow, monthDates, monthIndex, monthLabel, rangeDates, transactionDateBounds } from "./transaction-calendar";
 import { formatTransactionAmount, renderTransactionHistory, renderTransactionVoid, type Transaction } from "./transaction-history";
-import { createPickerPopup, renderTransactionPicker, setupTransactionPicker } from "./transaction-picker";
+import { createPickerPopup, renderSearchPicker, renderTransactionPicker, setupSearchPicker, setupTransactionPicker } from "./transaction-picker";
 import { matchesTransactionSearch, matchingSearchMonths } from "./transaction-search";
 import { createTransaction, editTransaction, editTransactionCategory, expenseTransactionWallets, transactionCategories, transactionWallets } from "./transactions";
 import { MAX_RECEIPT_BYTES, RECEIPT_TYPES, RECEIPT_UPLOAD_ERROR } from "./receipt-validation";
-import { collectionProjection, renderCollection, type Collection } from "./collections";
+import { collectionProjection, membersError, membersGoal, parseMemberNames, renderCollection, type Collection, type CollectionMember } from "./collections";
 import { TransactionReceiptCreation } from "./transaction-receipt";
 
 type DashboardViewState = {
@@ -33,6 +33,16 @@ type DashboardViewState = {
 
 const LIVE_ERROR = "Live updates are disconnected. The ledger may be out of date.";
 const REFRESH_ERROR = "Could not refresh the ledger. Retrying automatically.";
+// Picker value for sponsor income; member IDs are UUIDs, and requests send an empty ID instead.
+const SPONSOR = "sponsor";
+
+function payerOptions(collection: Collection | undefined): { value: string; label: string }[] {
+  if (!collection?.members?.length) return [];
+  return [
+    ...(collection.acceptsSponsors ? [{ value: SPONSOR, label: "Sponsor" }] : []),
+    ...collection.members.map((member) => ({ value: member.id, label: member.name })),
+  ];
+}
 
 export class Dashboard {
   private wallets: Wallet[] = [];
@@ -41,6 +51,7 @@ export class Dashboard {
   private collectionsEnabled = false;
   private collectionGoalsOptional = false;
   private collectionLifecycleEnabled = false;
+  private collectionMembersEnabled = false;
   private totalSlide: "current" | "projected" = "current";
   private officerPosition: string | undefined;
   private cleanupDashboard: (() => void) | null = null;
@@ -75,6 +86,7 @@ export class Dashboard {
     this.collectionsEnabled = snapshot.collectionsEnabled === true;
     this.collectionGoalsOptional = snapshot.collectionGoalsOptional === true;
     this.collectionLifecycleEnabled = snapshot.collectionLifecycleEnabled === true;
+    this.collectionMembersEnabled = snapshot.collectionMembersEnabled === true;
     this.officerPosition = snapshot.officerPosition;
     this.canWrite = snapshot.canWrite;
     this.voidEnabled = snapshot.voidEnabled;
@@ -163,7 +175,8 @@ export class Dashboard {
           canWrite: this.canWrite, voidEnabled: this.voidEnabled, receiptsEnabled: this.receiptsEnabled,
           transactionReceiptCreationEnabled: this.transactionReceiptCreationEnabled, categoryEditsEnabled: this.categoryEditsEnabled,
           collectionsEnabled: this.collectionsEnabled, collectionGoalsOptional: this.collectionGoalsOptional,
-          collectionLifecycleEnabled: this.collectionLifecycleEnabled, collections: this.collections,
+          collectionLifecycleEnabled: this.collectionLifecycleEnabled,
+          collectionMembersEnabled: this.collectionMembersEnabled, collections: this.collections,
           ...(this.officerPosition ? { officerPosition: this.officerPosition } : {}),
           wallets: this.wallets, transactions: this.transactions,
         })) return;
@@ -492,17 +505,47 @@ export class Dashboard {
         ${this.collectionsEnabled ? `
         <dialog class="edit-modal" id="collection-modal" aria-labelledby="collection-modal-title">
           <div class="edit-modal__header"><h2 id="collection-modal-title">Add collection</h2><button class="edit-modal__close" type="button" aria-label="Close collection dialog">×</button></div>
-          <form class="account-form" id="collection-form">
+          <form class="account-form" id="collection-form"${this.collectionMembersEnabled ? " novalidate" : ""}>
+            ${this.collectionMembersEnabled ? `<div class="transaction-form__progress" id="collection-progress" role="progressbar"
+              aria-label="Collection progress" aria-valuemin="0" aria-valuemax="2" aria-valuenow="0" aria-valuetext="Step 1 of 2">
+              <span class="transaction-form__progress-pill" aria-hidden="true"></span>
+              <span class="transaction-form__progress-pill" aria-hidden="true"></span>
+            </div>` : ""}
+            <div class="transaction-form__step" id="collection-details">
             <div class="account-form__field"><label for="collection-title">Title</label><input id="collection-title" maxlength="200" required /></div>
             <div class="account-form__field">
               <label for="collection-target">Goal${this.collectionGoalsOptional ? " (optional)" : ""}</label>
               <div class="amount-input">
                 <span aria-hidden="true">₱</span>
-                <input id="collection-target" type="number" inputmode="decimal" min="0.01" step="0.01" aria-label="Goal in PHP"${this.collectionGoalsOptional ? "" : " required"} />
+                <input id="collection-target" type="number" inputmode="decimal" min="0.01" step="0.01" aria-label="Goal in PHP"${this.collectionGoalsOptional || this.collectionMembersEnabled ? "" : " required"} />
               </div>
+              ${this.collectionMembersEnabled ? '<span class="account-form__hint" id="collection-target-hint">Adding people in the next step sets the goal to their total.</span>' : ""}
             </div>
+            </div>
+            ${this.collectionMembersEnabled ? `<div class="transaction-form__step" id="collection-people" hidden>
+              <h3 id="collection-people-heading" tabindex="-1">People (optional)</h3>
+              <div class="account-form__field">
+                <label for="collection-names">Names, one per line</label>
+                <textarea id="collection-names" rows="4" placeholder="Juan Dela Cruz&#10;Maria Santos"></textarea>
+              </div>
+              <div class="account-form__field">
+                <label for="collection-each">Amount for each</label>
+                <div class="amount-input">
+                  <span aria-hidden="true">₱</span>
+                  <input id="collection-each" type="number" inputmode="decimal" min="0.01" step="0.01" aria-label="Amount for each person in PHP" />
+                </div>
+              </div>
+              <button type="button" class="filter-chip collection-people__button" id="collection-add-people">Add people</button>
+              <p class="account-form__hint" id="collection-people-total" aria-live="polite"></p>
+              <div class="collection-people__rows" id="collection-rows"></div>
+              <button type="button" class="filter-chip collection-people__button" id="collection-sponsors" aria-pressed="false">+ Allow sponsors</button>
+              <span class="account-form__hint">Sponsor money counts toward the goal without marking anyone as paid.</span>
+            </div>` : ""}
             <div class="account-form__field" id="collection-reason-field" hidden><label for="collection-reason">Reason for edit</label><input id="collection-reason" maxlength="500" /></div>
-            <button class="button button--primary" type="submit">Save collection</button>
+            ${this.collectionMembersEnabled ? `<div class="transaction-form__actions">
+              <button class="button transaction-form__back" id="collection-back" type="button" hidden>Back</button>
+              <button class="button button--primary" id="collection-submit" type="submit">Next</button>
+            </div>` : '<button class="button button--primary" type="submit">Save collection</button>'}
           </form>
         </dialog>
         <dialog class="edit-modal" id="collection-link-modal" aria-labelledby="collection-link-title">
@@ -512,6 +555,10 @@ export class Dashboard {
               <label id="collection-link-select-label" for="collection-link-select">Collection</label>
               ${renderTransactionPicker("collection-link-select", "None", [{ value: "", label: "None" }, ...this.collections.map((c) => ({ value: c.id, label: c.title }))], false)}
             </div>
+            ${this.collectionMembersEnabled ? `<div class="account-form__field" id="collection-link-member-field" hidden>
+              <label id="collection-link-member-label" for="collection-link-member">Person</label>
+              ${renderSearchPicker("collection-link-member", "Search a name")}
+            </div>` : ""}
             <div class="account-form__field"><label for="collection-link-reason">Reason for change</label><input id="collection-link-reason" maxlength="500" required /></div>
             <button class="button button--primary" type="submit">Save link</button>
           </form>
@@ -677,6 +724,10 @@ export class Dashboard {
                 <label id="transaction-collection-label" for="transaction-collection">Collection (optional)</label>
                 ${renderTransactionPicker("transaction-collection", "None", [{ value: "", label: "None" }, ...this.collections.filter((c) => !c.archived).map((c) => ({ value: c.id, label: c.title }))], false)}
               </div>` : ""}
+              ${this.collectionMembersEnabled ? `<div class="account-form__field" id="transaction-member-field" hidden>
+                <label id="transaction-member-label" for="transaction-member">Person</label>
+                ${renderSearchPicker("transaction-member", "Search a name")}
+              </div>` : ""}
             </div>
             <div class="transaction-form__step" id="transaction-wallets" hidden>
               <h3 id="transaction-wallets-heading" tabindex="-1">Choose wallets</h3>
@@ -765,7 +816,7 @@ export class Dashboard {
                         </span>` : ""}
                         ${t.void || t.collectionId ? `<div class="tx-item__banners">
                           ${t.void ? '<strong class="tx-item__void-label">Voided</strong>' : ""}
-                          ${t.collectionId ? `<span class="tx-item__collection-banner">In ${escapeHtml(this.collections.find((collection) => collection.id === t.collectionId)!.title)} collection</span>` : ""}
+                          ${t.collectionId ? `<span class="tx-item__collection-banner">In ${escapeHtml(this.collections.find((collection) => collection.id === t.collectionId)!.title)} collection${t.collectionMemberId ? ` · ${escapeHtml(this.collections.find((collection) => collection.id === t.collectionId)!.members!.find((member) => member.id === t.collectionMemberId)!.name)}` : ""}</span>` : ""}
                         </div>` : ""}
                         <div class="tx-item__top">
                           <div class="tx-item__main">
@@ -1363,8 +1414,19 @@ export class Dashboard {
     };
     const transactionWallet = setupTransactionPicker(transactionModal, "transaction-wallet", "Select a wallet", syncTransferWallets);
     const transactionDestination = setupTransactionPicker(transactionModal, "transaction-destination", "Select a wallet", syncTransferWallets);
-    const transactionCollection = this.collectionsEnabled
-      ? setupTransactionPicker(transactionModal, "transaction-collection", "None") : null;
+    const transactionMember = this.collectionMembersEnabled
+      ? setupSearchPicker(transactionModal, "transaction-member") : null;
+    const memberField = this.root.querySelector<HTMLElement>("#transaction-member-field");
+    const syncMemberField = (): void => {
+      if (!transactionMember || !memberField) return;
+      const options = payerOptions(transactionType === "income"
+        ? this.collections.find((entry) => entry.id === transactionCollection?.value()) : undefined);
+      memberField.hidden = options.length === 0;
+      transactionMember.setOptions(options);
+    };
+    const memberMissing = (): boolean => Boolean(memberField && !memberField.hidden && !transactionMember?.value());
+    const transactionCollection: ReturnType<typeof setupTransactionPicker> | null = this.collectionsEnabled
+      ? setupTransactionPicker(transactionModal, "transaction-collection", "None", () => syncMemberField()) : null;
     transactionAmount.addEventListener("input", syncTransferWallets);
     const setTransactionStep = (step: 1 | 2 | 3, focus = true): void => {
       transactionStep = step;
@@ -1395,6 +1457,11 @@ export class Dashboard {
       for (const field of fields) {
         if (!field.reportValidity()) return false;
       }
+      if (memberMissing()) {
+        showToast("Select a person from the list.", "error", transactionModal);
+        transactionMember?.focus();
+        return false;
+      }
       return true;
     };
     const openTransaction = (type: Transaction["type"], date: string): void => {
@@ -1415,6 +1482,7 @@ export class Dashboard {
       transactionWallet.setValue("");
       transactionDestination.setValue("");
       transactionCollection?.setValue("");
+      syncMemberField();
       syncTransferWallets();
       closeCategories();
       transactionDate.value = date >= EARLIEST_LEDGER_DATE && date <= todayKey ? date : todayKey;
@@ -1444,6 +1512,7 @@ export class Dashboard {
       transactionWallet.close();
       transactionDestination.close();
       transactionCollection?.close();
+      transactionMember?.close();
       transactionModal.querySelector(".toast-region")?.remove();
     });
     transactionForm.addEventListener("input", () => {
@@ -1500,7 +1569,7 @@ export class Dashboard {
         return;
       }
       if (!transactionCreation) {
-        if (![transactionTitle, transactionAmount, transactionDate, ...(transactionType === "transfer" ? [] : [transactionCategory])].every((field) => field.checkValidity())) {
+        if (![transactionTitle, transactionAmount, transactionDate, ...(transactionType === "transfer" ? [] : [transactionCategory])].every((field) => field.checkValidity()) || memberMissing()) {
           setTransactionStep(1);
           validateTransactionDetails();
           return;
@@ -1544,9 +1613,11 @@ export class Dashboard {
         }
         const { id: _id, ...payload } = input;
         const collectionId = transactionType === "income" ? transactionCollection?.value() : "";
+        const payer = memberField && !memberField.hidden ? transactionMember!.value() : "";
+        const link = { collectionId, ...(payer ? { memberId: payer === SPONSOR ? "" : payer } : {}) };
         transactionCreation = new TransactionReceiptCreation(this.ledger,
           collectionId ? "create_collected_income" : "create_transaction",
-          collectionId ? { ...payload, collectionId } : payload, selectedTransactionReceipt);
+          collectionId ? { ...payload, ...link } : payload, selectedTransactionReceipt);
       }
       if (!selectedTransactionReceipt) {
         transactionReceiptError.textContent = "Select a receipt file.";
@@ -2004,10 +2075,108 @@ const toggleType = (filter: string): void => {
       const collectionReasonField = this.root.querySelector<HTMLElement>("#collection-reason-field")!;
       const linkModal = this.root.querySelector<HTMLDialogElement>("#collection-link-modal")!;
       const linkForm = this.root.querySelector<HTMLFormElement>("#collection-link-form")!;
-      const linkSelect = setupTransactionPicker(linkModal, "collection-link-select", "None");
+      const linkMember = this.collectionMembersEnabled
+        ? setupSearchPicker(linkModal, "collection-link-member") : null;
+      const linkMemberField = this.root.querySelector<HTMLElement>("#collection-link-member-field");
+      const syncLinkMember = (): void => {
+        if (!linkMember || !linkMemberField) return;
+        const collection = this.collections.find((entry) => entry.id === linkSelect.value());
+        const options = payerOptions(collection);
+        linkMemberField.hidden = options.length === 0;
+        linkMember.setOptions(options);
+        if (collection && collection.id === linkingTransaction?.collectionId) {
+          linkMember.setValue(linkingTransaction.collectionMemberId ?? SPONSOR);
+        }
+      };
+      const linkSelect: ReturnType<typeof setupTransactionPicker> = setupTransactionPicker(linkModal, "collection-link-select", "None", () => syncLinkMember());
       const linkReason = this.root.querySelector<HTMLInputElement>("#collection-link-reason")!;
       let editingCollection: Collection | undefined;
       let linkingTransaction: Transaction | undefined;
+      // People step; these elements only exist when the backend supports it.
+      const peopleStep = this.root.querySelector<HTMLElement>("#collection-people");
+      const detailsStep = this.root.querySelector<HTMLElement>("#collection-details")!;
+      const names = this.root.querySelector<HTMLTextAreaElement>("#collection-names");
+      const each = this.root.querySelector<HTMLInputElement>("#collection-each");
+      const rows = this.root.querySelector<HTMLElement>("#collection-rows");
+      const sponsors = this.root.querySelector<HTMLButtonElement>("#collection-sponsors");
+      const back = this.root.querySelector<HTMLButtonElement>("#collection-back");
+      const next = this.root.querySelector<HTMLButtonElement>("#collection-submit");
+      let step: 1 | 2 = 1;
+      let typedTarget = "";
+      let hasPeople = false;
+      const readPeople = (): (Omit<CollectionMember, "id"> & { id?: string })[] =>
+        [...rows?.querySelectorAll<HTMLElement>(".collection-people__row") ?? []].map((row) => ({
+          ...(row.dataset.memberId ? { id: row.dataset.memberId } : {}),
+          name: row.querySelector<HTMLInputElement>('input[type="text"]')!.value.trim(),
+          goal: row.querySelector<HTMLInputElement>('input[type="number"]')!.valueAsNumber,
+        }));
+      const syncPeople = (): void => {
+        if (!rows) return;
+        const people = readPeople();
+        const total = membersGoal(people.map((person) => ({ goal: person.goal || 0 })));
+        // The goal follows the people while there are any, and returns to the typed value without them.
+        if (people.length && !hasPeople) typedTarget = collectionTarget.value;
+        if (people.length) collectionTarget.value = total ? String(total) : "";
+        else if (hasPeople) collectionTarget.value = typedTarget;
+        hasPeople = people.length > 0;
+        collectionTarget.readOnly = hasPeople;
+        this.root.querySelector<HTMLElement>("#collection-people-total")!.textContent = hasPeople
+          ? `${people.length} ${people.length === 1 ? "person" : "people"} · goal ₱${total.toLocaleString()}` : "";
+        sponsors!.disabled = !hasPeople;
+        next!.textContent = step === 1 ? "Next" : hasPeople || editingCollection ? "Save collection" : "Skip and save";
+      };
+      const addPersonRow = (person: { id?: string; name: string; goal: number }): void => {
+        const row = document.createElement("div");
+        row.className = "collection-people__row";
+        if (person.id) row.dataset.memberId = person.id;
+        row.innerHTML = `<input type="text" maxlength="100" aria-label="Name" value="${escapeHtml(person.name)}" />
+          <div class="amount-input"><span aria-hidden="true">₱</span><input type="number" inputmode="decimal" min="0.01" step="0.01" aria-label="Amount for ${escapeHtml(person.name)} in PHP" value="${person.goal}" /></div>
+          <button class="account-form__remove-wallet" type="button" aria-label="Remove ${escapeHtml(person.name)}">×</button>`;
+        const remove = row.querySelector("button")!;
+        if (person.id && this.transactions.some((entry) => entry.collectionMemberId === person.id)) {
+          remove.disabled = true;
+          remove.title = "This person has linked transactions.";
+        }
+        remove.addEventListener("click", () => {
+          row.remove();
+          syncPeople();
+          names!.focus();
+        });
+        rows!.append(row);
+      };
+      const setCollectionStep = (value: 1 | 2): void => {
+        step = value;
+        detailsStep.hidden = step !== 1;
+        if (!peopleStep) return;
+        peopleStep.hidden = step !== 2;
+        back!.hidden = step === 1;
+        collectionReasonField.hidden = !editingCollection || step !== 2;
+        const progress = this.root.querySelector<HTMLElement>("#collection-progress")!;
+        progress.setAttribute("aria-valuenow", String(step - 1));
+        progress.setAttribute("aria-valuetext", `Step ${step} of 2`);
+        progress.querySelectorAll<HTMLElement>(".transaction-form__progress-pill").forEach((pill, index) => {
+          pill.classList.toggle("is-complete", index < step - 1);
+        });
+        syncPeople();
+      };
+      back?.addEventListener("click", () => setCollectionStep(1));
+      rows?.addEventListener("input", syncPeople);
+      sponsors?.addEventListener("click", () => {
+        const allowed = sponsors.getAttribute("aria-pressed") !== "true";
+        sponsors.setAttribute("aria-pressed", String(allowed));
+        sponsors.classList.toggle("active", allowed);
+      });
+      this.root.querySelector<HTMLButtonElement>("#collection-add-people")?.addEventListener("click", () => {
+        const added = parseMemberNames(names!.value).map((name) => ({ name, goal: each!.valueAsNumber }));
+        const problem = added.length ? membersError([...readPeople(), ...added]) : "Enter at least one name.";
+        if (problem) {
+          showToast(problem, "error", collectionModal);
+          return;
+        }
+        added.forEach(addPersonRow);
+        names!.value = "";
+        syncPeople();
+      });
       const openCollection = (collection?: Collection): void => {
         editingCollection = collection;
         collectionForm.reset();
@@ -2016,6 +2185,16 @@ const toggleType = (filter: string): void => {
         collectionReasonField.hidden = !collection;
         collectionReason.required = Boolean(collection);
         this.root.querySelector<HTMLElement>("#collection-modal-title")!.textContent = collection ? "Edit collection" : "Add collection";
+        if (rows) {
+          rows.replaceChildren();
+          hasPeople = false;
+          typedTarget = "";
+          collectionTarget.readOnly = false;
+          collection?.members?.forEach(addPersonRow);
+          sponsors!.setAttribute("aria-pressed", String(collection?.acceptsSponsors === true));
+          sponsors!.classList.toggle("active", collection?.acceptsSponsors === true);
+          setCollectionStep(1);
+        }
         collectionModal.showModal();
       };
       this.root.querySelector<HTMLButtonElement>("#collection-add")?.addEventListener("click", () => openCollection());
@@ -2083,17 +2262,40 @@ const toggleType = (filter: string): void => {
       collectionForm.addEventListener("submit", async (event) => {
         event.preventDefault();
         const title = collectionTitle.value.trim();
-        const target = collectionTarget.value === "" && this.collectionGoalsOptional ? null : collectionTarget.valueAsNumber;
+        if (peopleStep && step === 1) {
+          if (!title) {
+            showToast("Enter a title.", "error", collectionModal);
+            collectionTitle.focus();
+            return;
+          }
+          setCollectionStep(2);
+          this.root.querySelector<HTMLElement>("#collection-people-heading")!.focus();
+          return;
+        }
+        const people = readPeople();
+        if (peopleStep) {
+          const problem = names!.value.trim() ? "Select Add people, or clear the list of names." : membersError(people);
+          if (problem) {
+            showToast(problem, "error", collectionModal);
+            return;
+          }
+        }
+        const target = people.length ? membersGoal(people)
+          : collectionTarget.value === "" && this.collectionGoalsOptional ? null : collectionTarget.valueAsNumber;
         if (!title || (target !== null && (!Number.isFinite(target) || target <= 0 ||
             !Number.isSafeInteger(Math.round(target * 100)) || Math.abs(target * 100 - Math.round(target * 100)) > 0.000001)) ||
             (editingCollection && !collectionReason.value.trim())) {
           showToast("Enter a title, a valid goal if provided, and a reason for edits.", "error", collectionModal);
           return;
         }
+        const membership = peopleStep
+          ? { members: people, acceptsSponsors: people.length > 0 && sponsors!.getAttribute("aria-pressed") === "true" } : {};
         const payload = editingCollection
           ? { collectionId: editingCollection.id, title, target, reason: collectionReason.value.trim(),
-              expectedTitle: editingCollection.title, expectedTarget: editingCollection.target }
-          : { title, target };
+              expectedTitle: editingCollection.title, expectedTarget: editingCollection.target, ...membership,
+              ...(peopleStep ? { expectedMembers: editingCollection.members ?? [],
+                expectedAcceptsSponsors: editingCollection.acceptsSponsors === true } : {}) }
+          : { title, target, ...membership };
         if (!await this.save(editingCollection ? "edit_collection" : "create_collection", payload, collectionForm, collectionModal)) return;
         collectionModal.close();
         const state = this.captureViewState?.();
@@ -2111,6 +2313,7 @@ const toggleType = (filter: string): void => {
         linkSelect.filter((value) => !value || value === linkingTransaction?.collectionId ||
           this.collections.some((collection) => collection.id === value && !collection.archived));
         linkSelect.setValue(linkingTransaction.collectionId ?? "");
+        syncLinkMember();
         linkModal.showModal();
       };
       this.root.querySelector<HTMLButtonElement>("#action-collection")!.addEventListener("click", () => {
@@ -2125,9 +2328,17 @@ const toggleType = (filter: string): void => {
           showToast("Enter a reason for the change.", "error", linkModal);
           return;
         }
+        const payer = linkMemberField && !linkMemberField.hidden ? linkMember!.value() : "";
+        if (linkMemberField && !linkMemberField.hidden && !payer) {
+          showToast("Select a person from the list.", "error", linkModal);
+          linkMember!.focus();
+          return;
+        }
         if (!await this.save("set_transaction_collection", {
           transactionId: linkingTransaction.id, collectionId: linkSelect.value(),
           expectedCollectionId: linkingTransaction.collectionId ?? "", reason: linkReason.value.trim(),
+          ...(linkMember ? { memberId: payer === SPONSOR ? "" : payer,
+            expectedMemberId: linkingTransaction.collectionMemberId ?? "" } : {}),
         }, linkForm, linkModal)) return;
         linkModal.close();
         const state = this.captureViewState?.();
@@ -2139,7 +2350,10 @@ const toggleType = (filter: string): void => {
         modal.querySelector<HTMLButtonElement>(".edit-modal__close")!.addEventListener("click", () => modal.close());
         modal.addEventListener("click", (event) => { if (event.target === modal && !this.saving) modal.close(); });
       }
-      linkModal.addEventListener("close", () => linkSelect.close());
+      linkModal.addEventListener("close", () => {
+        linkSelect.close();
+        linkMember?.close();
+      });
     }
     const voidModal = this.root.querySelector<HTMLDialogElement>("#void-modal")!;
     const voidForm = this.root.querySelector<HTMLFormElement>("#void-form")!;
@@ -2480,6 +2694,7 @@ const toggleType = (filter: string): void => {
       categoryPopup.close();
       transactionWallet.close();
       transactionDestination.close();
+      transactionMember?.close();
     };
     const initializeMonth = (): void => {
       cardObserver?.disconnect();

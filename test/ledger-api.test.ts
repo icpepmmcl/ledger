@@ -283,3 +283,17 @@ test("surfaces database validation errors without treating them as successful wr
     error instanceof LedgerRequestError && error.message === "Balance would be negative." && !error.outcomeUnknown,
   );
 });
+
+test("parses collection people and rejects invalid person references", () => {
+  const person = { id: "ana", name: "Ana", goal: 20 };
+  const fund = { id: "fund", title: "Fund", target: 20, editHistory: [], members: [person], acceptsSponsors: false };
+  const data = { ...response, collectionsEnabled: true, collectionMembersEnabled: true, collections: [fund],
+    transactions: [{ ...response.transactions[0], collectionId: "fund", collectionMemberId: "ana" }] };
+  const snapshot = parseLedgerSnapshot(data);
+  assert.equal(snapshot.collectionMembersEnabled, true);
+  assert.deepEqual(snapshot.collections![0].members, [person]);
+  assert.equal(snapshot.transactions[0].collectionMemberId, "ana");
+  assert.throws(() => parseLedgerSnapshot({ ...data, collections: [{ ...fund, members: [] }] }), /invalid collection person/);
+  assert.throws(() => parseLedgerSnapshot({ ...data, collections: [{ ...fund, members: [person, person] }] }), /duplicate people/);
+  assert.throws(() => parseLedgerSnapshot({ ...data, collections: [{ ...fund, members: undefined }] }), /invalid collection people/);
+});

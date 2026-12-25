@@ -178,3 +178,116 @@ export function setupTransactionPicker(root: HTMLElement, id: string, placeholde
   return { value: () => selected, setValue, exclude, filter, close, focus: () => button.focus() };
 }
 
+
+export function renderSearchPicker(id: string, placeholder: string): string {
+  return `
+    <div class="account-position" id="${id}-picker">
+      <input id="${id}" type="text" role="combobox" aria-autocomplete="list" aria-controls="${id}-list"
+        aria-expanded="false" autocomplete="off" placeholder="${escapeHtml(placeholder)}" />
+      <div class="account-position__list" id="${id}-list" role="listbox" aria-labelledby="${id}-label" hidden></div>
+    </div>`;
+}
+
+/** A type-to-filter picker that only yields listed values, so typos cannot be saved. */
+export function setupSearchPicker(root: HTMLElement, id: string): {
+  value: () => string;
+  setValue: (value: string) => void;
+  setOptions: (options: { value: string; label: string }[]) => void;
+  close: () => void;
+  focus: () => void;
+} {
+  const picker = root.querySelector<HTMLElement>(`#${id}-picker`)!;
+  const input = root.querySelector<HTMLInputElement>(`#${id}`)!;
+  const list = root.querySelector<HTMLElement>(`#${id}-list`)!;
+  const popup = createPickerPopup(list, input);
+  let options: HTMLElement[] = [];
+  let selected = "";
+  let active = -1;
+  const visibleOptions = (): HTMLElement[] => options.filter((option) => !option.hidden);
+  const setActive = (index: number): void => {
+    const visible = visibleOptions();
+    active = visible.length ? Math.max(0, Math.min(index, visible.length - 1)) : -1;
+    options.forEach((option) => option.classList.toggle("is-active", option === visible[active]));
+    if (active < 0) {
+      input.removeAttribute("aria-activedescendant");
+      return;
+    }
+    input.setAttribute("aria-activedescendant", visible[active].id);
+    visible[active].scrollIntoView({ block: "nearest" });
+  };
+  const close = (): void => {
+    popup.close();
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  };
+  const select = (option: HTMLElement | undefined): void => {
+    selected = option?.dataset.value ?? "";
+    options.forEach((item) => item.setAttribute("aria-selected", String(item === option)));
+    if (option) input.value = option.textContent ?? "";
+  };
+  const filter = (term: string): void => {
+    const query = term.trim().toLocaleLowerCase();
+    options.forEach((option) => {
+      option.hidden = !(option.textContent ?? "").toLocaleLowerCase().includes(query);
+    });
+    if (!visibleOptions().length) {
+      close();
+      return;
+    }
+    popup.open();
+    input.setAttribute("aria-expanded", "true");
+    setActive(Math.max(0, visibleOptions().findIndex((option) => option.dataset.value === selected)));
+  };
+  const choose = (option: HTMLElement): void => {
+    select(option);
+    close();
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  input.addEventListener("focus", () => filter(selected ? "" : input.value));
+  input.addEventListener("click", () => {
+    if (list.hidden) filter(selected ? "" : input.value);
+  });
+  input.addEventListener("input", () => {
+    select(undefined);
+    filter(input.value);
+  });
+  input.addEventListener("blur", () => {
+    const typed = input.value.trim().toLocaleLowerCase();
+    if (!selected && typed) select(options.find((option) => option.textContent?.toLocaleLowerCase() === typed));
+    close();
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !list.hidden) {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (list.hidden) filter(selected ? "" : input.value);
+      else setActive(active + (event.key === "ArrowDown" ? 1 : -1));
+    } else if (event.key === "Enter" && !list.hidden && active >= 0) {
+      event.preventDefault();
+      choose(visibleOptions()[active]);
+    }
+  });
+  list.addEventListener("pointerdown", (event) => event.preventDefault());
+  list.addEventListener("click", (event) => {
+    if (!(event.target instanceof Element)) return;
+    const option = event.target.closest<HTMLElement>("[role=option]");
+    if (option) choose(option);
+  });
+  root.addEventListener("pointerdown", (event) => {
+    if (event.target instanceof Node && !picker.contains(event.target)) close();
+  });
+  const setValue = (value: string): void => {
+    input.value = "";
+    select(options.find((option) => option.dataset.value === value));
+    close();
+  };
+  const setOptions = (next: { value: string; label: string }[]): void => {
+    list.innerHTML = next.map((option, index) => `<div class="account-position__option" id="${id}-option-${index}" role="option" aria-selected="false" data-value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</div>`).join("");
+    options = [...list.querySelectorAll<HTMLElement>("[role=option]")];
+    setValue("");
+  };
+  return { value: () => selected, setValue, setOptions, close, focus: () => input.focus() };
+}
