@@ -136,7 +136,7 @@ export function renderCollection(collection: Collection, transactions: readonly 
       </div>
       <p class="collection-card__remaining">${overage > 0 ? `₱${overage.toLocaleString()} above goal` : `₱${remaining.toLocaleString()} needed`}</p>` : ""}
       ${renderMembers(collection, transactions)}
-      <details class="collection-card__details" open>
+      <details class="collection-card__details">
         <summary><span>Transactions</span><span class="collection-card__count">${entries.length}</span>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
         </summary>

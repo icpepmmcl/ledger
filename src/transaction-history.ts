@@ -72,6 +72,8 @@ export function formatHistoryAmount(amount: number, initial: boolean): string {
   return `${sign}₱${Math.abs(amount).toLocaleString()}`;
 }
 
+export const RECEIPT_LINK_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`;
+
 export function renderTransactionHistory(transaction: Transaction): string {
   const entries = transactionHistoryEntries(transaction);
   if (entries.length === 0) return "";
@@ -95,7 +97,7 @@ export function renderTransactionHistory(transaction: Transaction): string {
                   ${entry.createdByPosition ? `<small>By ${escapeHtml(entry.createdByPosition)}</small>` : ""}
                 </span>
                 ${entry.kind === "receipt"
-                  ? entry.receiptVersionId ? `<button type="button" class="tx-receipt-button" data-receipt-action="view" data-transaction-id="${escapeHtml(transaction.id)}" data-receipt-version-id="${escapeHtml(entry.receiptVersionId)}">View receipt</button>` : ""
+                  ? entry.receiptVersionId ? `<button type="button" class="tx-receipt-button" data-receipt-action="view" data-transaction-id="${escapeHtml(transaction.id)}" data-receipt-version-id="${escapeHtml(entry.receiptVersionId)}">${RECEIPT_LINK_ICON}<span>View receipt</span></button>` : ""
                   : entry.kind === "title"
                   ? `<span class="tx-item__history-category">Renamed to ${escapeHtml(entry.titleValue ?? "")}</span>`
                   : entry.kind === "date"

@@ -6,13 +6,14 @@ import { prefersReducedMotion, tabular } from "./loading";
 import { dismissToast, showToast } from "./notifications";
 import { asset, GRADIENT_URL, renderSocialLinks } from "./shared-ui";
 import { EARLIEST_LEDGER_DATE, firstAvailableMonth, formatDateLabel, ledgerToday, millisecondsUntilLedgerTomorrow, monthDates, monthIndex, monthLabel, rangeDates, transactionDateBounds } from "./transaction-calendar";
-import { formatTransactionAmount, renderTransactionHistory, renderTransactionVoid, type Transaction } from "./transaction-history";
+import { formatTransactionAmount, RECEIPT_LINK_ICON, renderTransactionHistory, renderTransactionVoid, type Transaction } from "./transaction-history";
 import { createPickerPopup, renderSearchPicker, renderTransactionPicker, setupSearchPicker, setupTransactionPicker } from "./transaction-picker";
 import { matchesTransactionSearch, matchingSearchMonths } from "./transaction-search";
 import { createTransaction, editTransaction, editTransactionCategory, editTransactionDate, editTransactionTitle, expenseTransactionWallets, transactionCategories, transactionWallets } from "./transactions";
 import { MAX_RECEIPT_BYTES, RECEIPT_TYPES, RECEIPT_UPLOAD_ERROR } from "./receipt-validation";
 import { collectionProjection, membersError, membersGoal, parseMemberNames, renderCollection, type Collection, type CollectionMember } from "./collections";
 import { TransactionReceiptCreation } from "./transaction-receipt";
+import { groupByCollection, groupCountLabel, groupSummary, isGroupRun } from "./transaction-groups";
 
 type DashboardViewState = {
   selectedMonth: number;
@@ -23,6 +24,7 @@ type DashboardViewState = {
   dateFrom: string;
   dateTo: string;
   collapsed: boolean;
+  compact: boolean;
   openDates: Record<string, boolean>;
   scrollX: number;
   scrollY: number;
@@ -30,6 +32,10 @@ type DashboardViewState = {
   focusSelector: string | null;
   selection: [number, number] | null;
 };
+
+const MEMBER_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>';
+
+const COMPACT_STORAGE_KEY = "ledger-tx-density";
 
 const LIVE_ERROR = "Live updates are disconnected. The ledger may be out of date.";
 const REFRESH_ERROR = "Could not refresh the ledger. Retrying automatically.";
@@ -371,7 +377,6 @@ export class Dashboard {
                   </svg>
                 </button>
               </div>
-              <button class="tx-collapse-toggle" type="button" id="tx-collapse-toggle" aria-pressed="false">Collapse all</button>
               <div class="tx-date-picker" id="tx-date-picker" hidden>
                 <label>From<input type="date" id="tx-date-from" ${dateBoundsAttributes} /></label>
                 <label>To<input type="date" id="tx-date-to" ${dateBoundsAttributes} /></label>
@@ -380,10 +385,16 @@ export class Dashboard {
             </div>
           </div>
           <div class="transactions__filters" ${this.transactions.length === 0 ? "hidden" : ""}>
-            <button class="filter-chip active" data-filter="all" aria-pressed="true">All</button>
-            <button class="filter-chip" data-filter="income">Income</button>
-            <button class="filter-chip" data-filter="expense">Expense</button>
-            <button class="filter-chip" data-filter="transfer">Transfer</button>
+            <div class="transactions__chips">
+              <button class="filter-chip active" data-filter="all" aria-pressed="true">All</button>
+              <button class="filter-chip" data-filter="income">Income</button>
+              <button class="filter-chip" data-filter="expense">Expense</button>
+              <button class="filter-chip" data-filter="transfer">Transfer</button>
+            </div>
+            <div class="transactions__view-controls">
+              <button class="tx-collapse-toggle" type="button" id="tx-collapse-toggle" aria-pressed="false" title="Collapse or expand every date section">Collapse all</button>
+              <button class="tx-collapse-toggle" type="button" id="tx-compact-toggle" aria-pressed="false" title="Show each transaction as a single row; hover a row to see the full card">Compact</button>
+            </div>
           </div>
           <div class="transactions__list" id="tx-list">
           </div>
@@ -799,6 +810,10 @@ export class Dashboard {
       </div>
     `;
 
+    const memberName = (transaction: Transaction): string =>
+      this.collections.find((collection) => collection.id === transaction.collectionId)
+        ?.members?.find((member) => member.id === transaction.collectionMemberId)?.name ?? "";
+
     const renderMonth = (dates: string[]): void => {
       const list = this.root.querySelector<HTMLElement>("#tx-list")!;
       list.innerHTML = dates.map((date) => {
@@ -828,7 +843,9 @@ export class Dashboard {
                   </span>
                 </summary>
                 <div class="tx-date-content">
-                  ${txs.slice().reverse().map(
+                  ${groupByCollection(txs.slice().reverse()).map((run) => {
+                    const grouped = isGroupRun(run);
+                    const cards = run.transactions.map(
                     (t) => `
                     <div class="tx-item-shell${t.void ? " tx-item-shell--voided" : ""}">
                       ${this.canWrite && !t.void ? `
@@ -846,17 +863,19 @@ export class Dashboard {
                         ${this.canWrite && !t.void ? `<span class="tx-item__drag-hint" aria-hidden="true">
                           <svg viewBox="0 0 16 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 4v16M11 4v16"/></svg>
                         </span>` : ""}
-                        ${t.void || t.collectionId ? `<div class="tx-item__banners">
+                        ${t.void || (t.collectionId && !grouped) ? `<div class="tx-item__banners">
                           ${t.void ? '<strong class="tx-item__void-label">Voided</strong>' : ""}
-                          ${t.collectionId ? `<span class="tx-item__collection-banner">In ${escapeHtml(this.collections.find((collection) => collection.id === t.collectionId)!.title)} collection${t.collectionMemberId ? ` · ${escapeHtml(this.collections.find((collection) => collection.id === t.collectionId)!.members!.find((member) => member.id === t.collectionMemberId)!.name)}` : ""}</span>` : ""}
+                          ${t.collectionId && !grouped ? `<span class="tx-item__collection-banner">In ${escapeHtml(this.collections.find((collection) => collection.id === t.collectionId)!.title)} collection${t.collectionMemberId ? ` · ${escapeHtml(this.collections.find((collection) => collection.id === t.collectionId)!.members!.find((member) => member.id === t.collectionMemberId)!.name)}` : ""}</span>` : ""}
                         </div>` : ""}
                         <div class="tx-item__top">
                           <div class="tx-item__main">
                             ${t.category && t.category.toLocaleLowerCase() !== "initial balance" ? `<span class="tx-item__category">${escapeHtml(t.category)}</span>` : ""}
                             <p class="tx-item__desc">${escapeHtml(t.description)}</p>
+                            ${grouped && memberName(t) ? `<span class="tx-item__member">${MEMBER_ICON}${escapeHtml(memberName(t))}</span>` : ""}
                             <div class="tx-item__meta">
-                              <button type="button" class="tx-item__copy-id" aria-label="Copy transaction ID" title="Copy transaction ID">
+                              <button type="button" class="tx-item__copy-id" aria-label="Copy transaction ID">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+                                <span class="tx-item__copy-id-label" aria-hidden="true">Copy transaction ID</span>
                               </button>
                               ${t.createdByPosition ? `<small class="tx-item__recorded-by">Recorded by ${escapeHtml(t.createdByPosition)}</small>` : ""}
                             </div>
@@ -871,7 +890,7 @@ export class Dashboard {
                         ${renderTransactionVoid(t)}
                         ${this.receiptsEnabled && t.hasReceipt ? `
                           <div class="tx-item__actions">
-                            <button type="button" class="tx-receipt-button" data-receipt-action="view" data-transaction-id="${escapeHtml(t.id)}">View receipt</button>
+                            <button type="button" class="tx-receipt-button" data-receipt-action="view" data-transaction-id="${escapeHtml(t.id)}">${RECEIPT_LINK_ICON}<span>View receipt</span></button>
                           </div>
                         ` : ""}
                         <div class="tx-item__history">
@@ -880,7 +899,19 @@ export class Dashboard {
                       </div>
                     </div>
                   `
-                  ).join("")}
+                  ).join("");
+                    if (!grouped) return cards;
+                    const collectionTitle = this.collections.find((entry) => entry.id === run.collectionId)?.title ?? "";
+                    const summary = groupSummary(run.transactions);
+                    return `
+                    <div class="tx-group" role="group" aria-label="${escapeHtml(collectionTitle)} collection">
+                      <div class="tx-group__header">
+                        <span class="tx-group__title">In ${escapeHtml(collectionTitle)} collection</span>
+                        <span class="tx-group__summary"><span class="tx-group__count">${groupCountLabel(summary.count)}</span><span class="tx-group__total">₱${summary.total.toLocaleString()}</span></span>
+                      </div>
+                      <div class="tx-group__body">${cards}</div>
+                    </div>`;
+                  }).join("")}
                   ${this.canWrite && date >= EARLIEST_LEDGER_DATE ? `
                     <button class="tx-date-add tx-date-add-card" type="button" aria-label="Add transaction for ${formatDateLabel(date)}">
                       <span class="tx-date-add-card__plus" aria-hidden="true">+</span>
@@ -1776,6 +1807,69 @@ export class Dashboard {
       if (collapseToggle) collapseToggle.textContent = viewState.collapsed ? "Expand all" : "Collapse all";
     }
 
+    // Compact view: one row per transaction, expanded on hover, focus or tap.
+    // The choice is remembered on this device and carried through live refreshes.
+    const compactToggle = this.root.querySelector<HTMLButtonElement>("#tx-compact-toggle");
+    const readStoredCompact = (): boolean => {
+      try {
+        return window.localStorage.getItem(COMPACT_STORAGE_KEY) === "compact";
+      } catch {
+        return false;
+      }
+    };
+    let compact = viewState?.compact ?? readStoredCompact();
+    let lastSwipeAt = 0;
+    const expandTimers = new WeakMap<HTMLElement, number>();
+    const syncCompactCards = (): void => {
+      list.dataset.density = compact ? "compact" : "comfortable";
+      compactToggle?.setAttribute("aria-pressed", String(compact));
+      if (compactToggle) compactToggle.textContent = compact ? "Comfortable" : "Compact";
+      list.querySelectorAll<HTMLElement>(".tx-item").forEach((card) => {
+        if (compact) card.tabIndex = 0;
+        else card.removeAttribute("tabindex");
+      });
+    };
+    const setExpanded = (shell: HTMLElement, expanded: boolean, delay: number): void => {
+      window.clearTimeout(expandTimers.get(shell));
+      expandTimers.set(shell, window.setTimeout(() => {
+        if (!shell.isConnected) return;
+        shell.classList.toggle("is-expanded", expanded && compact);
+      }, delay));
+    };
+    compactToggle?.addEventListener("click", () => {
+      compact = !compact;
+      list.querySelectorAll<HTMLElement>(".tx-item-shell.is-expanded").forEach((shell) => shell.classList.remove("is-expanded"));
+      syncCompactCards();
+      try {
+        window.localStorage.setItem(COMPACT_STORAGE_KEY, compact ? "compact" : "comfortable");
+      } catch {
+        // The view still changes; it just will not be remembered on this device.
+      }
+    });
+    list.addEventListener("pointerover", (event) => {
+      if (!compact || event.pointerType !== "mouse" || !(event.target instanceof Element)) return;
+      const shell = event.target.closest<HTMLElement>(".tx-item-shell");
+      if (shell && !shell.classList.contains("is-expanded")) setExpanded(shell, true, 120);
+      else if (shell) window.clearTimeout(expandTimers.get(shell));
+    });
+    list.addEventListener("pointerout", (event) => {
+      if (event.pointerType !== "mouse" || !(event.target instanceof Element)) return;
+      const shell = event.target.closest<HTMLElement>(".tx-item-shell");
+      if (!shell || (event.relatedTarget instanceof Node && shell.contains(event.relatedTarget))) return;
+      setExpanded(shell, false, 60);
+    });
+    // Touch and pen have no hover, so a tap opens or closes a row.
+    list.addEventListener("click", (event) => {
+      if (!compact || !(event.target instanceof Element) || (event as PointerEvent).pointerType === "mouse") return;
+      if (event.target.closest("button, a, summary") || Date.now() - lastSwipeAt < 400) return;
+      const shell = event.target.closest<HTMLElement>(".tx-item-shell");
+      if (!shell) return;
+      const open = !shell.classList.contains("is-expanded");
+      list.querySelectorAll<HTMLElement>(".tx-item-shell.is-expanded").forEach((other) => other.classList.remove("is-expanded"));
+      shell.classList.toggle("is-expanded", open);
+    });
+    syncCompactCards();
+
     this.captureViewState = () => {
       const focused = document.activeElement;
       let focusSelector: string | null = null;
@@ -1803,6 +1897,7 @@ export class Dashboard {
         dateFrom: dateFrom?.value ?? "",
         dateTo: dateTo?.value ?? "",
         collapsed: collapseToggle?.getAttribute("aria-pressed") === "true",
+        compact,
         openDates: Object.fromEntries([...list.querySelectorAll<HTMLDetailsElement>("details.tx-date-section")]
           .map((section) => [section.dataset.date ?? "", section.open])),
         scrollX: window.scrollX,
@@ -1853,6 +1948,21 @@ export class Dashboard {
               entering.push(item);
             }
           }
+        });
+        // A group header counts and totals only the cards that are showing; empty groups hide.
+        section.querySelectorAll<HTMLElement>(".tx-group").forEach((group) => {
+          const shown = [...group.querySelectorAll<HTMLElement>(".tx-item-shell")]
+            .filter((shell) => shell.style.display !== "none")
+            .flatMap((shell) => {
+              const transaction = transactionsById.get(shell.querySelector<HTMLElement>(".tx-item")?.dataset.transactionId ?? "");
+              return transaction ? [transaction] : [];
+            });
+          group.style.display = shown.length > 0 ? "" : "none";
+          const summary = groupSummary(shown);
+          const groupCount = group.querySelector<HTMLElement>(".tx-group__count");
+          const groupTotal = group.querySelector<HTMLElement>(".tx-group__total");
+          if (groupCount) groupCount.textContent = groupCountLabel(summary.count);
+          if (groupTotal) groupTotal.textContent = `₱${summary.total.toLocaleString()}`;
         });
         const emptyDateMatches = !rawTerm && items.length === 0 && matchesDateRange;
         section.style.display =
@@ -2817,6 +2927,7 @@ const toggleType = (filter: string): void => {
         section.open = !collapsed;
       });
       updateTransactionCardDensity();
+      syncCompactCards();
       list.querySelectorAll<HTMLElement>(".tx-item").forEach((card) => cardObserver?.observe(card));
       list.querySelectorAll<HTMLDetailsElement>("details.tx-date-section").forEach((section) => {
         section.addEventListener("toggle", () => {
@@ -2877,6 +2988,7 @@ const toggleType = (filter: string): void => {
           const distanceX = event.clientX - pointerStart.x;
           const distanceY = Math.abs(event.clientY - pointerStart.y);
           if (distanceX < -8 && distanceY < 48) {
+            lastSwipeAt = Date.now();
             card.classList.add("is-swiping");
             shell.classList.add("is-revealing");
             card.style.setProperty("--swipe-offset", `${Math.max(distanceX, -120)}px`);

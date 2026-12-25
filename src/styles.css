@@ -933,14 +933,34 @@ input:disabled {
 }
 
 .tx-receipt-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
   padding: 0;
   border: 0;
   background: none;
-  color: var(--color-red);
+  color: var(--color-muted);
   font: inherit;
   font-size: 0.875rem;
-  text-decoration: underline;
   cursor: pointer;
+  transition: color 160ms ease;
+}
+
+.tx-receipt-button svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+
+.tx-receipt-button:hover,
+.tx-receipt-button:focus-visible {
+  color: var(--color-red);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tx-receipt-button {
+    transition: none;
+  }
 }
 
 .tx-receipt-button:disabled {
@@ -2535,7 +2555,8 @@ input:disabled {
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 1.5rem;
+  gap: 0.35rem;
+  min-width: 1.5rem;
   height: 1.5rem;
   margin: -0.15rem 0;
   padding: 0.15rem;
@@ -2549,6 +2570,20 @@ input:disabled {
 .tx-item__copy-id:hover,
 .tx-item__copy-id:focus-visible {
   color: var(--color-red);
+}
+
+/* The label appears only while the button is hovered or focused. */
+.tx-item__copy-id-label {
+  display: none;
+  font-family: var(--font-label);
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.tx-item__copy-id:hover .tx-item__copy-id-label,
+.tx-item__copy-id:focus-visible .tx-item__copy-id-label {
+  display: inline;
 }
 
 .tx-item__copy-id:focus-visible {
@@ -4020,6 +4055,254 @@ body.site-animate .account-card {
   }
 
   .transactions__filters .filter-chip {
+    transition: none;
+  }
+}
+
+/* ===== Transaction toolbar: view controls beside the filter pills ===== */
+.transactions__filters {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.transactions__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.transactions__view-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.transactions__view-controls .tx-collapse-toggle {
+  min-height: 0;
+  padding: 0.4rem 0.8rem;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.tx-collapse-toggle[aria-pressed="true"] {
+  border-color: var(--color-red);
+  color: var(--color-red);
+}
+
+/* ===== Collection groups and the person line ===== */
+.tx-item__member {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  color: var(--color-muted);
+  font-size: 0.9rem;
+}
+
+.tx-item__member svg {
+  flex: none;
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.tx-group {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-card);
+  background: var(--color-surface-muted);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.1);
+}
+
+.tx-group__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding: 0.6rem 1.25rem;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  background: var(--color-red);
+  box-shadow: inset 0 3px 8px rgb(0 0 0 / 0.18);
+  color: var(--color-white);
+  font-family: var(--font-label);
+  font-size: 0.95rem;
+  letter-spacing: 0.1em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  text-transform: uppercase;
+}
+
+.tx-group__summary {
+  display: inline-flex;
+  gap: 0.6rem;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.tx-group__total::before {
+  margin-right: 0.6rem;
+  content: "·";
+}
+
+.tx-group__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.75rem;
+}
+
+/* ===== Compact transaction rows =====
+   A compact row is one line: title on the left, amount on the right. Hovering, focusing
+   (keyboard) or tapping a row sets .is-expanded, which drops every rule below and shows
+   the normal card. */
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) {
+  border-radius: 999px;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 0.08);
+}
+
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible))::before {
+  width: 8.5rem;
+  border-radius: 0 999px 999px 0;
+}
+
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) .tx-item {
+  gap: 0;
+  padding: 0.5rem 1.5rem 0.5rem 1.25rem;
+  border-radius: 999px;
+  box-shadow: none;
+}
+
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) .tx-item__top {
+  align-items: center;
+  gap: 1rem;
+  min-height: 0;
+  padding-top: 0;
+}
+
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) .tx-item__main {
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) .tx-item__desc {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 1.1rem;
+  line-height: 1.2;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) .tx-item__category {
+  order: 2;
+  flex: none;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.65rem;
+}
+
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) .tx-item__member {
+  order: 3;
+  flex: 0 1 auto;
+  overflow: hidden;
+  font-size: 0.8rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) .tx-item__amount {
+  font-size: 1.2rem;
+}
+
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) :is(
+  .tx-item__meta, .tx-item__wallet, .tx-item__actions, .tx-item__history, .tx-item__void-details,
+  .tx-item__banners, .tx-item__drag-hint
+) {
+  display: none;
+}
+
+.transactions__list[data-density="compact"] .tx-item-shell--voided:not(.is-expanded):not(:has(:focus-visible)) .tx-item__desc::after {
+  margin-left: 0.6rem;
+  color: var(--color-muted);
+  content: "Voided";
+  font-family: var(--font-label);
+  font-size: 0.65rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.transactions__list[data-density="compact"] .tx-item:focus-visible {
+  outline: 2px solid var(--color-red);
+  outline-offset: 2px;
+}
+
+@keyframes tx-expand {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.transactions__list[data-density="compact"] .tx-item-shell:is(.is-expanded, :has(:focus-visible)) .tx-item > :not(.tx-item__top) {
+  animation: tx-expand 160ms ease-out;
+}
+
+/* A compact group is one rounded block with flat, ruled rows under the strip. */
+.transactions__list[data-density="compact"] .tx-group {
+  overflow: hidden;
+  background: var(--color-surface);
+}
+
+.transactions__list[data-density="compact"] .tx-group__header {
+  padding: 0.4rem 1.25rem;
+  font-size: 0.8rem;
+}
+
+.transactions__list[data-density="compact"] .tx-group__body {
+  gap: 0;
+  padding: 0;
+}
+
+.transactions__list[data-density="compact"] .tx-group__body > .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)),
+.transactions__list[data-density="compact"] .tx-group__body > .tx-item-shell:not(.is-expanded):not(:has(:focus-visible))::before,
+.transactions__list[data-density="compact"] .tx-group__body > .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) .tx-item {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.transactions__list[data-density="compact"] .tx-group__body > .tx-item-shell:not(:first-child):not(.is-expanded):not(:has(:focus-visible)) {
+  border-top: 1px solid var(--color-line);
+}
+
+.transactions__list[data-density="compact"] .tx-group__body > .tx-item-shell:is(.is-expanded, :has(:focus-visible)) {
+  width: calc(100% - 1rem);
+  margin: 0.5rem auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .transactions__list[data-density="compact"] .tx-item-shell:is(.is-expanded, :has(:focus-visible)) .tx-item > :not(.tx-item__top) {
+    animation: none;
+  }
+}
+
+:root[data-theme="dark"] .tx-collapse-toggle[aria-pressed="true"] {
+  border-color: var(--color-expense);
+  color: var(--color-expense);
+}
+
+.transactions__list[data-density="compact"] :is(.tx-item-shell, .tx-item) {
+  transition: border-radius 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .transactions__list[data-density="compact"] :is(.tx-item-shell, .tx-item) {
     transition: none;
   }
 }
