@@ -1798,18 +1798,13 @@ input:disabled {
   background: var(--color-surface);
   box-shadow: 0 12px 30px rgb(41 39 37 / 18%);
   transform-origin: top right;
-  animation: account-menu-enter 160ms ease both;
-}
-
-@keyframes account-menu-enter {
-  from { opacity: 0; transform: scale(0.95); }
 }
 
 .account-card__menu[hidden] {
   display: none;
 }
 
-.account-card__menu:popover-open {
+.account-card__menu[popover] {
   position: fixed;
   inset: auto;
   margin: 0;
@@ -3040,7 +3035,7 @@ input:disabled {
   display: none;
 }
 
-.account-position__list:popover-open {
+.account-position__list[popover] {
   position: fixed;
   inset: auto;
   margin: 0;
@@ -3996,9 +3991,6 @@ body.site-animate .account-card {
     transition: none;
   }
 
-  .account-card__menu {
-    animation: none;
-  }
 }
 
 
@@ -4326,5 +4318,38 @@ body.site-animate .account-card {
 @media (prefers-reduced-motion: reduce) {
   .transactions__list[data-density] :is(.tx-item-shell, .tx-item-shell::before, .tx-item) {
     transition: none;
+  }
+}
+
+/* ===== Dropdowns ===== */
+.tx-date-section[data-closing] .tx-date-chevron {
+  transform: rotate(-90deg);
+}
+
+.collection-card__details[data-closing] > summary svg,
+.tx-item__history-dropdown[data-closing] > summary svg {
+  transform: rotate(0deg);
+}
+
+/* Popups stay displayed long enough to fade out as well as in. */
+.account-position__list,
+.account-card__menu,
+.tx-date-picker {
+  transition: opacity 180ms ease, translate 180ms ease, display 180ms allow-discrete, overlay 180ms allow-discrete;
+}
+
+.account-position__list[hidden],
+.account-card__menu[hidden],
+.tx-date-picker[hidden] {
+  opacity: 0;
+  translate: 0 -0.4rem;
+}
+
+@starting-style {
+  .account-position__list:not([hidden]),
+  .account-card__menu:not([hidden]),
+  .tx-date-picker:not([hidden]) {
+    opacity: 0;
+    translate: 0 -0.4rem;
   }
 }

@@ -1,6 +1,7 @@
 import { addAccountWallet, availableAccountPositions, createAccount, escapeHtml, visibleAccountPositions, ZERO_BALANCE_ERROR, type Wallet } from "./accounts";
 import type { Catalog } from "./catalog";
 import { LedgerRequestError, type Ledger, type LedgerAction, type LedgerSnapshot } from "./ledger-api";
+import { animateDisclosures, setDisclosure } from "./disclosure";
 import { LedgerSync } from "./ledger-sync";
 import { prefersReducedMotion, tabular } from "./loading";
 import { dismissToast, showToast } from "./notifications";
@@ -805,6 +806,8 @@ export class Dashboard {
         </dialog>
       </div>
     `;
+
+    animateDisclosures(this.root.querySelector<HTMLElement>(".dashboard")!);
 
     const memberName = (transaction: Transaction): string =>
       this.collections.find((collection) => collection.id === transaction.collectionId)
@@ -2193,7 +2196,7 @@ const toggleType = (filter: string): void => {
       collapseToggle.setAttribute("aria-pressed", String(collapsed));
       collapseToggle.textContent = collapsed ? "Expand all" : "Collapse all";
       list.querySelectorAll<HTMLDetailsElement>("details.tx-date-section").forEach((section) => {
-        section.open = !collapsed;
+        setDisclosure(section, !collapsed);
       });
     });
     chips.forEach((chip) => {
