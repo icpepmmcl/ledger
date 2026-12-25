@@ -1320,7 +1320,7 @@ input:disabled {
   border: 1px solid var(--color-line);
   border-radius: var(--radius-card);
   background: var(--color-surface);
-  box-shadow: ${SHADOW};
+  box-shadow: var(--shadow-card);
 }
 
 .collection-card__header,
@@ -1734,7 +1734,7 @@ input:disabled {
 
 .account-card[aria-pressed="true"] {
   color: var(--color-white);
-  box-shadow: ${SHADOW};
+  box-shadow: var(--shadow-card);
 }
 
 .account-card[aria-pressed="true"]::before {
@@ -2218,7 +2218,7 @@ input:disabled {
   overflow: visible;
   border-radius: var(--radius-card);
   background: transparent;
-  box-shadow: ${SHADOW};
+  box-shadow: var(--shadow-card);
 }
 
 .tx-item-shell:not(.is-expanded) .tx-item__hover-zone {
@@ -4120,7 +4120,7 @@ body.site-animate .account-card {
   flex-direction: column;
   border-radius: var(--radius-card);
   background: var(--color-surface-muted);
-  box-shadow: ${SHADOW};
+  box-shadow: var(--shadow-card);
 }
 
 .tx-group__header {
@@ -4167,7 +4167,7 @@ body.site-animate .account-card {
    the normal card. */
 .transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible)) {
   border-radius: 1.4rem;
-  box-shadow: ${SHADOW};
+  box-shadow: var(--shadow-card);
 }
 
 .transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(:has(:focus-visible))::before {
