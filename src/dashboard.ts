@@ -2489,7 +2489,10 @@ const toggleType = (filter: string): void => {
         return;
       }
       const transaction = receiptTransaction;
-      const input = { file, reason };
+      const input = {
+        file, reason, title: transaction.description,
+        version: transaction.editHistory.filter((edit) => edit.kind === "receipt").length + 1,
+      };
       this.saving = true;
       this.sync?.request();
       receiptFields.forEach((field) => { field.inert = true; });

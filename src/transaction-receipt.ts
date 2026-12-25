@@ -45,6 +45,7 @@ export class TransactionReceiptCreation {
       }
       this.created = true;
     }
-    return this.ledger.setReceipt(this.receiptRequestId, this.transactionId, { file: this.file }, onProgress);
+    const title = typeof this.payload.description === "string" ? this.payload.description : "";
+    return this.ledger.setReceipt(this.receiptRequestId, this.transactionId, { file: this.file, title, version: 1 }, onProgress);
   }
 }

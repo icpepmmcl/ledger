@@ -115,7 +115,7 @@ export class MockLedger implements Ledger {
     if (receiptType(bytes) !== file.type) return fail("The receipt file type does not match its contents.");
     const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
       .map((value) => value.toString(16).padStart(2, "0")).join("");
-    const name = receiptFilename(transactionId, file.type);
+    const name = receiptFilename(transactionId, file.type, input.title, input.version);
     const details = JSON.stringify([name, file.type, hash]);
     const receipt = { blob: file, name };
     const reason = input.reason?.trim() ?? "";

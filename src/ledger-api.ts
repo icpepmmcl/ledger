@@ -25,7 +25,7 @@ export type LedgerAction = "create_account" | "add_wallet" | "create_transaction
   | "create_collection" | "edit_collection" | "set_transaction_collection" | "create_collected_income"
   | "set_collection_archived" | "delete_collection";
 
-export type ReceiptInput = { file: File; reason?: string };
+export type ReceiptInput = { file: File; reason?: string; title?: string; version?: number };
 export type ReceiptUploadProgress = (percent: number | null) => void;
 
 export interface Ledger {
@@ -370,7 +370,7 @@ export class SupabaseLedger {
     form.set("requestId", requestId);
     form.set("transactionId", transactionId);
     if (input.reason) form.set("reason", input.reason);
-    form.set("file", input.file, receiptFilename(transactionId, input.file.type));
+    form.set("file", input.file, receiptFilename(transactionId, input.file.type, input.title, input.version));
     if (onProgress) receiptProgress.set(form, onProgress);
     let data: unknown;
     try {
