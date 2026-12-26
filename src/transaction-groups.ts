@@ -21,9 +21,9 @@ export function groupByCollection(transactions: readonly Transaction[]): Transac
   return runs;
 }
 
-// Only two or more cards in a row are shown as a group; a single card keeps its own banner.
+// Every collection payment is shown inside its collection's box, even a single one.
 export function isGroupRun(run: TransactionRun): boolean {
-  return run.collectionId !== null && run.transactions.length > 1;
+  return run.collectionId !== null;
 }
 
 // Voided transactions are counted but do not add to the total.

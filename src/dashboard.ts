@@ -870,9 +870,8 @@ export class Dashboard {
                         ${this.canWrite && !t.void ? `<span class="tx-item__drag-hint" aria-hidden="true">
                           <svg viewBox="0 0 16 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 4v16M11 4v16"/></svg>
                         </span>` : ""}
-                        ${t.void || (t.collectionId && !grouped) ? `<div class="tx-item__banners">
+                        ${t.void ? `<div class="tx-item__banners">
                           ${t.void ? '<strong class="tx-item__void-label">Voided</strong>' : ""}
-                          ${t.collectionId && !grouped ? `<span class="tx-item__collection-banner">In ${escapeHtml(this.collections.find((collection) => collection.id === t.collectionId)!.title)} collection${t.collectionMemberId ? ` · ${escapeHtml(this.collections.find((collection) => collection.id === t.collectionId)!.members!.find((member) => member.id === t.collectionMemberId)!.name)}` : ""}</span>` : ""}
                         </div>` : ""}
                         <div class="tx-item__top">
                           <div class="tx-item__main">

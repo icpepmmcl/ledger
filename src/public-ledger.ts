@@ -15,14 +15,14 @@ function sum(transactions: readonly PublicTransaction[], type?: PublicTransactio
   return transactions.reduce((total, t) => total + (t.voided || (type && t.type !== type) ? 0 : Math.round(t.amount * 100)), 0) / 100;
 }
 
-// The category element in the main line is what turns the dot red, so collection rows leave it out.
+// The category element in the main line is what turns the dot red.
 function renderRow(t: PublicTransaction): string {
   return `
     <div class="tx-item-shell${t.voided ? " tx-item-shell--voided" : ""}">
       <details class="tx-item tx-item--entering">
         <summary class="tx-item__top">
           <div class="tx-item__main">
-            ${t.category && !t.collection ? `<span class="tx-item__category">${escapeHtml(t.category)}</span>` : ""}
+            ${t.category ? `<span class="tx-item__category">${escapeHtml(t.category)}</span>` : ""}
             <p class="tx-item__desc">${escapeHtml(t.title)}</p>
           </div>
           <div class="tx-item__details"><p class="tx-item__amount ${t.type}">${formatTransactionAmount(t.type, t.amount)}</p></div>
@@ -30,7 +30,7 @@ function renderRow(t: PublicTransaction): string {
         <dl class="public-row">
           ${t.category ? `<div><dt>Category</dt><dd>${escapeHtml(t.category)}</dd></div>` : ""}
           ${t.collection ? `<div><dt>Collection</dt><dd>${escapeHtml(t.collection)}</dd></div>` : ""}
-          <div><dt>Reference</dt><dd>${escapeHtml(t.id)}</dd></div>
+          <div><dt>Reference</dt><dd class="public-row__code">${escapeHtml(t.id)}</dd></div>
           <div><dt>Receipt</dt><dd><a href="${CONTACT_URL}" target="_blank" rel="noopener noreferrer">Contact us</a> and quote the reference</dd></div>
         </dl>
       </details>
@@ -57,7 +57,7 @@ function renderDate(date: string, transactions: readonly PublicTransaction[]): s
         <span class="tx-date-meta"><span class="tx-date-count">${transactions.length} item${transactions.length === 1 ? "" : "s"}</span>${CHEVRON}</span>
       </summary>
       <div class="tx-date-content">
-        ${runs.map((run) => run.length < 2 ? run.map(renderRow).join("") : `
+        ${runs.map((run) => !run[0].collection ? run.map(renderRow).join("") : `
           <div class="tx-group" role="group" aria-label="${escapeHtml(run[0].collection!)} collection">
             <div class="tx-group__header">
               <span class="tx-group__title">In ${escapeHtml(run[0].collection!)} collection</span>

@@ -2268,9 +2268,10 @@ input:disabled {
   transition: opacity 180ms ease;
 }
 
-.tx-item-shell.is-revealing::before,
-.tx-item-shell.is-laptop-hover::before,
-.tx-item-shell:has(.tx-item__swipe-actions:focus-within)::before {
+/* The swipe and hover actions belong to the comfortable (expanded) card only; a compact row never shows them. */
+.tx-item-shell.is-expanded.is-revealing::before,
+.tx-item-shell.is-expanded.is-laptop-hover::before,
+.tx-item-shell.is-expanded:has(.tx-item__swipe-actions:focus-within)::before {
   opacity: 1;
 }
 
@@ -2302,13 +2303,13 @@ input:disabled {
   text-transform: uppercase;
 }
 
-.tx-item__swipe-actions:focus-within {
+.tx-item-shell.is-expanded .tx-item__swipe-actions:focus-within {
   z-index: 4;
   opacity: 1;
   pointer-events: auto;
 }
 
-.tx-item__swipe-actions:focus-within + .tx-item {
+.tx-item-shell.is-expanded .tx-item__swipe-actions:focus-within + .tx-item {
   --swipe-offset: -7.5rem;
 }
 
@@ -2374,8 +2375,7 @@ input:disabled {
   border-radius: calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px) 0 0;
 }
 
-.tx-item__void-label,
-.tx-item__collection-banner {
+.tx-item__void-label {
   display: block;
   padding: 0.6rem 1.75rem;
   box-shadow: inset 0 3px 8px rgb(0 0 0 / 0.18);
@@ -2390,12 +2390,6 @@ input:disabled {
   background: var(--color-red);
   color: var(--color-white);
   line-height: 1;
-  text-transform: uppercase;
-}
-
-.tx-item__collection-banner {
-  background: var(--color-red);
-  color: var(--color-white);
   text-transform: uppercase;
 }
 
@@ -3639,8 +3633,7 @@ input:disabled {
     margin: -1rem -2rem 0 -1rem;
   }
 
-  .tx-item__void-label,
-  .tx-item__collection-banner {
+  .tx-item__void-label {
     padding-right: 1rem;
     padding-left: 1rem;
   }
@@ -3659,13 +3652,13 @@ input:disabled {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .tx-item-shell.is-laptop-hover .tx-item,
-  .tx-item__swipe-actions:focus-within + .tx-item {
+  .tx-item-shell.is-expanded.is-laptop-hover .tx-item,
+  .tx-item-shell.is-expanded .tx-item__swipe-actions:focus-within + .tx-item {
     --swipe-offset: -7.5rem;
   }
 
-  .tx-item-shell.is-laptop-hover .tx-item__swipe-actions,
-  .tx-item__swipe-actions:focus-within {
+  .tx-item-shell.is-expanded.is-laptop-hover .tx-item__swipe-actions,
+  .tx-item-shell.is-expanded .tx-item__swipe-actions:focus-within {
     z-index: 4;
     opacity: 1;
     pointer-events: auto;
@@ -3681,7 +3674,7 @@ input:disabled {
     display: flex;
   }
 
-  .tx-item-shell.is-revealing .tx-item__swipe-actions {
+  .tx-item-shell.is-expanded.is-revealing .tx-item__swipe-actions {
     opacity: 1;
   }
 }
@@ -4220,7 +4213,7 @@ body.site-animate .account-card {
 }
 
 /* A dot stands in for the category pill. Every row keeps its space, so the titles stack in one column;
-   it shows only on categorised rows that are not part of a collection. */
+   it shows on every row that has a category. */
 .transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded) .tx-item__main::before {
   flex: none;
   width: 0.5rem;
@@ -4229,11 +4222,11 @@ body.site-animate .account-card {
   content: "";
 }
 
-.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(.tx-group *) .tx-item:not(:has(.tx-item__collection-banner)) .tx-item__main:has(> .tx-item__category)::before {
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded) .tx-item__main:has(> .tx-item__category)::before {
   background: var(--color-red);
 }
 
-.transactions__list[data-density="compact"] .tx-item-shell--voided:not(.is-expanded):not(.tx-group *) .tx-item:not(:has(.tx-item__collection-banner)) .tx-item__main:has(> .tx-item__category)::before {
+.transactions__list[data-density="compact"] .tx-item-shell--voided:not(.is-expanded) .tx-item__main:has(> .tx-item__category)::before {
   background: var(--color-muted);
 }
 
@@ -4862,6 +4855,11 @@ body.site-animate .account-card {
 .public-row dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* Codes mix letters and digits, so one sans face draws both. */
+.public-row__code {
+  font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif;
 }
 
 .public-row a {

@@ -17,7 +17,7 @@ test("groups back-to-back transactions from the same collection and keeps the or
     transaction("d"), transaction("e", "dues"), transaction("f", "uniform"),
   ]);
   assert.deepEqual(runs.map((run) => run.transactions.map((entry) => entry.id)), [["a", "b", "c"], ["d"], ["e"], ["f"]]);
-  assert.deepEqual(runs.map(isGroupRun), [true, false, false, false]);
+  assert.deepEqual(runs.map(isGroupRun), [true, false, true, true]);
 });
 
 test("a different collection or a transaction without a collection breaks a run", () => {
@@ -25,7 +25,7 @@ test("a different collection or a transaction without a collection breaks a run"
     transaction("a", "uniform"), transaction("b", "dues"), transaction("c", "dues"), transaction("d"), transaction("e"),
   ]);
   assert.deepEqual(runs.map((run) => run.transactions.length), [1, 2, 1, 1]);
-  assert.deepEqual(runs.map(isGroupRun), [false, true, false, false]);
+  assert.deepEqual(runs.map(isGroupRun), [true, true, false, false]);
   assert.equal(runs[2].collectionId, null);
 });
 
