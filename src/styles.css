@@ -15,6 +15,16 @@
   font-display: swap;
 }
 
+/* Every digit and peso sign comes from Bona, so numbers look the same next to either text face. */
+@font-face {
+  font-family: "Ledger Numbers";
+  src: url("./assets/fonts/BonaNovaSC-Regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+30-39, U+20B1;
+}
+
 /* ===== Base ===== */
 :root {
   color-scheme: light;
@@ -23,24 +33,29 @@
   --color-red-dark: #6f1411;
   --color-income: #15692f;
   --color-expense: #b3261e;
-  --color-transfer: #2563eb;
+  --color-transfer: #1d55d1;
   --color-yellow: #ceb41f;
   --color-white: #ffffff;
   --color-surface: #ffffff;
   --color-surface-muted: #f8f6f3;
   --color-voided-surface: #eeeeee;
   --color-ink: #292725;
-  --color-muted: #77716b;
+  --color-muted: #635d57;
   --color-line: #e5e1dc;
   --color-line-strong: #d3cdc6;
-  --font-body: "Instrument Serif", Georgia, serif;
-  --font-display: "Instrument Serif", Georgia, serif;
-  --font-label: "Bona Nova SC", Georgia, serif;
+  /* Field outlines need 3:1 against the page; the line colors are for dividers only. */
+  --color-border-control: #8f877f;
+  --font-body: "Ledger Numbers", "Instrument Serif", Georgia, serif;
+  --font-display: "Ledger Numbers", "Instrument Serif", Georgia, serif;
+  --font-label: "Ledger Numbers", "Bona Nova SC", Georgia, serif;
   --radius-small: 3px;
   --radius-card: 16px;
   --color-page: #f5f5f7;
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 12px rgb(0 0 0 / 0.05), 0 12px 32px rgb(0 0 0 / 0.05);
   font-family: var(--font-body);
+  /* Full-height figures. Bona draws short old-style ones by default, which are hard to read. A feature
+     setting, because rules that ask for tabular-nums would replace a font-variant-numeric value. */
+  font-feature-settings: "lnum";
   font-size: 100%;
   color: var(--color-ink);
   background: var(--color-surface);
@@ -70,28 +85,35 @@
   box-sizing: border-box;
 }
 
-@supports (scrollbar-width: thin) {
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: var(--color-muted) transparent;
-  }
-}
-
-@supports not (scrollbar-width: thin) {
+/* Scrollbars everywhere: a red handle, no arrows, no visible track. */
+@supports selector(::-webkit-scrollbar) {
   ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-button {
+    display: none;
   }
 
   ::-webkit-scrollbar-thumb {
-    border: 1px solid transparent;
+    border: 2px solid transparent;
     border-radius: 999px;
-    background: var(--color-muted);
+    background: var(--color-red);
     background-clip: padding-box;
   }
+}
 
-  ::-webkit-scrollbar-track {
-    background: transparent;
+/* Firefox. Chromium is left out because these properties would override the rules above. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-red) transparent;
   }
 }
 
@@ -109,16 +131,20 @@ body {
   min-height: 100svh;
 }
 
-html.login-active,
-html.login-active body,
-html:has(.catalog-state),
-html:has(.catalog-state) body {
+/* Only the login page holds still; every other view can overscroll. */
+html:has(.login-layout),
+html:has(.login-layout) body {
   overscroll-behavior: none;
 }
 
-html:has(.dashboard),
-html:has(.dashboard) body {
-  overscroll-behavior-y: none;
+
+/* Overscrolling reveals the page's base color, so it matches what each view is painted with. */
+html:has(.public-ledger) {
+  background: #000;
+}
+
+html:has(.dashboard) {
+  background: var(--color-page);
 }
 
 html:has(:is(.edit-modal[open], .fab-menu.is-open)),
@@ -631,19 +657,6 @@ input:disabled {
   color: var(--color-ink);
 }
 
-.signin-gate__background {
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  border: 0;
-  object-fit: cover;
-  background: #000;
-  pointer-events: none;
-}
-
 .signin-gate__content {
   position: relative;
   z-index: 1;
@@ -869,7 +882,7 @@ input:disabled {
   width: 100%;
   min-height: 2.9rem;
   padding: 0.7rem 0.8rem;
-  border: 1px solid var(--color-line-strong);
+  border: 1px solid var(--color-border-control);
   border-radius: var(--radius-small);
   background: var(--color-surface);
   color: var(--color-ink);
@@ -1460,6 +1473,8 @@ input:disabled {
   min-width: 1.35rem;
   height: 1.35rem;
   place-items: center;
+  padding: 0 0.45rem;
+  white-space: nowrap;
   border-radius: 999px;
   background: var(--color-surface-muted);
   color: var(--color-muted);
@@ -1523,6 +1538,13 @@ input:disabled {
   color: var(--color-muted);
   font-size: 0.95rem;
   font-variant-numeric: tabular-nums;
+}
+
+/* The list item rule above stacks its spans; the amount must stay a single line. */
+.collection-card__entries li > span.collection-card__person-amount {
+  flex-direction: row;
+  align-items: baseline;
+  white-space: nowrap;
 }
 
 .collection-card__person-amount--paid {
@@ -1878,7 +1900,7 @@ input:disabled {
   display: flex;
   align-items: center;
   width: min(100%, 18rem);
-  border: 1px solid var(--color-line-strong);
+  border: 1px solid var(--color-border-control);
   border-radius: var(--radius-card);
   background: var(--color-surface);
 }
@@ -1975,7 +1997,7 @@ input:disabled {
   width: 100%;
   min-height: 2.35rem;
   padding: 0.35rem 0.45rem;
-  border: 1px solid var(--color-line-strong);
+  border: 1px solid var(--color-border-control);
   border-radius: var(--radius-card);
   background: var(--color-surface);
   color: var(--color-ink);
@@ -2462,7 +2484,7 @@ input:disabled {
   top: 50%;
   right: 0.75rem;
   display: none;
-  color: var(--color-line-strong);
+  color: var(--color-muted);
   cursor: grab;
   transform: translateY(-50%);
   transition: color 160ms ease;
@@ -2862,7 +2884,7 @@ input:disabled {
 
 .transaction-form__step input::placeholder {
   color: var(--color-muted);
-  opacity: 0.8;
+  opacity: 1;
 }
 
 .amount-input {
@@ -2944,7 +2966,7 @@ input:disabled {
   width: 100%;
   min-height: 2.9rem;
   padding: 0.7rem 0.8rem;
-  border: 1px solid var(--color-line-strong);
+  border: 1px solid var(--color-border-control);
   border-radius: var(--radius-card);
   background: var(--color-surface);
   color: var(--color-ink);
@@ -4197,17 +4219,21 @@ body.site-animate .account-card {
   white-space: nowrap;
 }
 
-/* A dot stands in for the category pill. Every row has one, so the titles stack in one column. */
+/* A dot stands in for the category pill. Every row keeps its space, so the titles stack in one column;
+   it shows only on categorised rows that are not part of a collection. */
 .transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded) .tx-item__main::before {
   flex: none;
   width: 0.5rem;
   height: 0.5rem;
   border-radius: 50%;
-  background: var(--color-red);
   content: "";
 }
 
-.transactions__list[data-density="compact"] .tx-item-shell--voided:not(.is-expanded) .tx-item__main::before {
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded):not(.tx-group *) .tx-item:not(:has(.tx-item__collection-banner)) .tx-item__main:has(> .tx-item__category)::before {
+  background: var(--color-red);
+}
+
+.transactions__list[data-density="compact"] .tx-item-shell--voided:not(.is-expanded):not(.tx-group *) .tx-item:not(:has(.tx-item__collection-banner)) .tx-item__main:has(> .tx-item__category)::before {
   background: var(--color-muted);
 }
 
@@ -4554,7 +4580,7 @@ body.site-animate .account-card {
   border-radius: 999px;
   background: var(--color-white);
   color: var(--color-red);
-  font-size: 0.8rem;
+  font-size: 0.95rem;
   font-weight: 600;
   letter-spacing: 0;
   line-height: 1.35;
@@ -4600,4 +4626,326 @@ body.site-animate .account-card {
   .transactions__list[data-density] .tx-group__body > .tx-item-shell:not(.is-expanded) {
     box-shadow: none;
   }
+}
+
+/* ===== Public ledger ===== */
+/* The card starts at the top, behind the header icons, and the whole page scrolls. */
+.public-ledger {
+  --card-gap: clamp(0.5rem, 1.5vw, 1.25rem);
+  --header-pad: clamp(2.5rem, 4vw, 3.5rem);
+  --logo-size: 3.75rem;
+  /* As much red under the icons as there is over them. */
+  --banner-height: calc(2 * var(--header-pad) + var(--logo-size) - 2 * var(--card-gap));
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+}
+
+/* Out of the grid, so the card can sit underneath it. Its own padding is unchanged. */
+.public-ledger .site-header {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+}
+
+/* No space of its own above the footer text, so the gap under the card is the only one. */
+.public-ledger .site-footer {
+  min-height: 0;
+  padding-top: 0;
+}
+
+/* The same space above, beside and under the card. */
+.public-ledger .signin-gate {
+  align-items: stretch;
+  /* 0.375rem is the line spacing above the footer's letters. */
+  padding: var(--card-gap) var(--card-gap) calc(var(--card-gap) - 0.375rem);
+}
+
+/* Above the footer's fade, which would otherwise shade the bottom of the card. */
+.signin-gate__content.public-card {
+  z-index: 2;
+  width: 100%;
+  min-height: calc(100vh - 2 * var(--card-gap));
+  min-height: calc(100svh - 2 * var(--card-gap));
+  /* Keeps the content below the top banner. */
+  --pad-side: clamp(0.75rem, 2vw, 1.25rem);
+  --pad-bottom: clamp(1.5rem, 4vw, 2.5rem);
+  padding: calc(var(--banner-height) + var(--pad-side)) var(--pad-side) var(--pad-bottom);
+  border: 0;
+  /* The officer view's page color, so its cards, chips and rows look as they do there. */
+  background: var(--color-page);
+  color: var(--color-ink);
+}
+
+/* The video banner across the top of the card, which the icons and the pill sit on. */
+.public-banner {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  width: 100%;
+  height: var(--banner-height);
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  background: #000; /* shows while the video loads */
+  object-fit: cover;
+}
+
+/* The header lies over the card, so only its links take clicks and the pill underneath stays usable. */
+.public-ledger .site-header {
+  pointer-events: none;
+  /* The header's dark fade would dim the pill. */
+  background: none;
+}
+
+.public-ledger .site-header a {
+  pointer-events: auto;
+}
+
+/* A pill centered in the card, level with the header icons. Centered with margins, because the entrance animation owns transform. */
+.public-card .signin-gate__officer {
+  position: absolute;
+  /* The middle of the icons, measured from the card, less half the pill. */
+  top: calc(var(--header-pad) + var(--logo-size) / 2 - var(--card-gap) - 1.25rem - 1px);
+  right: 0;
+  height: 2.5rem;
+  align-items: center;
+  left: 0;
+  justify-content: center;
+  gap: 0.75rem;
+  width: max-content;
+  max-width: calc(100% - 1rem);
+  margin: 0 auto;
+  padding: 0 0.3rem 0 1rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-white);
+  box-shadow: var(--shadow-card);
+  color: #000;
+  white-space: nowrap;
+}
+
+.public-card .signin-gate__link {
+  padding: 0.25rem 1rem;
+  border-radius: 999px;
+  background: var(--color-red);
+  color: var(--color-white);
+  text-decoration: none;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.public-card .signin-gate__link:hover:not(:disabled),
+.public-card .signin-gate__link:focus-visible {
+  background: var(--color-red-dark);
+  color: var(--color-white);
+}
+
+/* The officer view's own cards, view only. */
+.public-card .grand-total-card {
+  flex: none;
+  margin: 0;
+  background: var(--color-red);
+  animation: tx-expand 400ms ease-out;
+}
+
+.public-card .accounts__grid {
+  margin-top: 1.5rem;
+  animation: tx-expand 400ms ease-out;
+}
+
+/* The same red as the chips and banners, not the officer view's gradient. */
+.public-card .account-card::before {
+  background: var(--color-red);
+}
+
+/* Nothing to select here. */
+.public-card .account-card {
+  height: auto;
+}
+
+.public-card .signin-gate__link:focus-visible {
+  outline: 2px solid var(--color-red);
+  outline-offset: 1px;
+}
+
+@media (max-height: 550px) {
+  .public-ledger {
+    --header-pad: 0.75rem;
+    --logo-size: 2.5rem;
+  }
+}
+
+@media (max-width: 420px) {
+  .public-card .signin-gate__officer {
+    gap: 0.5rem;
+    padding-left: 0.75rem;
+    font-size: 0.85rem;
+  }
+
+  .public-card .signin-gate__link {
+    padding-inline: 0.7rem;
+  }
+}
+
+/* Collections, then transactions, under the accounts. No headings. */
+.public-activity {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+  animation: tx-expand 400ms ease-out;
+}
+
+.public-transactions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.public-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.public-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.public-toolbar .tx-pagination {
+  margin: 0;
+}
+
+/* The padding sits on the summary, not the details, so the open and close animation ends at the right height. */
+.public-card .transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded) details.tx-item {
+  display: block;
+  padding: 0;
+}
+
+.public-card .transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded) summary.tx-item__top {
+  padding: 0.6rem 1.25rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+/* No names column here, so collection titles get the whole line. */
+.public-card .transactions__list[data-density="compact"] .tx-group .tx-item-shell:not(.is-expanded) .tx-item__desc {
+  flex: 1 1 auto;
+  width: auto;
+}
+
+.public-card summary.tx-item__top::-webkit-details-marker {
+  display: none;
+}
+
+.public-row {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0 1.25rem 0.75rem;
+  font-size: 0.95rem;
+}
+
+.public-row div {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.public-row dt {
+  color: var(--color-muted);
+}
+
+.public-row dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.public-row a {
+  color: var(--color-red);
+}
+
+/* A banner closing off the card: edge to edge, and at its foot even when the ledger is short. */
+.public-contact {
+  align-self: stretch;
+  margin: auto calc(-1 * var(--pad-side)) calc(-1 * var(--pad-bottom));
+  padding: 1.1rem 1rem;
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  background: var(--color-red);
+  color: var(--color-white);
+  font-size: 1.1rem;
+  text-align: center;
+}
+
+/* Keeps the space above the banner when the content reaches it. */
+.public-activity {
+  margin-bottom: var(--pad-bottom);
+}
+
+.public-contact a {
+  color: var(--color-white);
+}
+
+/* The page scrollbar is drawn over the content by page-scrollbar.ts, so nothing shifts when it shows or hides.
+   Touch screens already overlay their own. */
+.page-scrollbar {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html {
+    scrollbar-width: none;
+  }
+
+  html::-webkit-scrollbar {
+    display: none;
+  }
+
+  .page-scrollbar {
+    position: fixed;
+    z-index: 1000;
+    top: 0;
+    right: 2px;
+    bottom: 0;
+    display: block;
+    width: 8px;
+    pointer-events: none;
+  }
+
+  .page-scrollbar[hidden],
+  html.is-loading .page-scrollbar {
+    display: none;
+  }
+
+  .page-scrollbar__thumb {
+    border-radius: 999px;
+    background: var(--color-red);
+    pointer-events: auto;
+    touch-action: none;
+  }
+}
+
+/* Pulling down from the top bounces the page but not these. At the top, fixed looks the same as their usual
+   place, and browsers leave fixed elements where they are during the bounce. */
+html.at-top .public-ledger .site-header {
+  position: fixed;
+}
+
+html.at-top .public-card .signin-gate__officer {
+  position: fixed;
+  top: calc(var(--header-pad) + var(--logo-size) / 2 - 1.25rem);
+}
+
+html.at-top .dashboard > .top-nav {
+  position: fixed;
+  top: var(--top-nav-top);
+  right: 0;
+  left: 0;
+}
+
+html.at-top .dashboard > .grand-total-card {
+  margin-top: calc(var(--top-nav-height) + 1rem);
 }

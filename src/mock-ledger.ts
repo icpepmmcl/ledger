@@ -79,6 +79,33 @@ function validateHistory(snapshot: LedgerSnapshot): Map<string, number> {
   return balances;
 }
 
+// Extra rows for previewing the public page. The officer mock ledger does not include them.
+export function withPublicSamples(snapshot: LedgerSnapshot): LedgerSnapshot {
+  const today = ledgerToday();
+  const date = monthDates(monthIndex(today), today)[0];
+  const sample = (id: string, type: Transaction["type"], amount: number, description: string, extra: Partial<Transaction> = {}): Transaction =>
+    withActor({ id, date, type, amount, initialAmount: amount, description, editHistory: [], ...extra });
+  const payment = { collectionId: "sample-collection", collectionMemberId: "sample-member", category: "Dues" };
+  return {
+    ...snapshot,
+    wallets: snapshot.wallets.map((wallet, index) => index === 0 ? { ...wallet, balance: wallet.balance + 900 } : wallet),
+    collections: [...(snapshot.collections ?? []), {
+      id: "sample-collection", title: "Sample collection", target: 1800, editHistory: [],
+      members: [{ id: "sample-member", name: "Sample person", goal: 1800 }],
+    }],
+    transactions: [
+      ...snapshot.transactions,
+      sample("sample-dues-1", "income", 450, "Membership dues", payment),
+      sample("sample-dues-2", "income", 450, "Membership dues", payment),
+      sample("sample-supplies", "expense", 120, "Printing", { category: "Supplies" }),
+      sample("sample-transfer", "transfer", 200, "Move to bank"),
+      sample("sample-voided", "expense", 75, "Duplicate entry", {
+        void: { reason: "Private void reason", createdAt: new Date().toISOString(), createdBy: "mock-user", createdByPosition: "Treasurer" },
+      }),
+    ],
+  };
+}
+
 export class MockLedger implements Ledger {
   private snapshot: LedgerSnapshot;
   private readonly requests = new Map<string, { signature: string; snapshot: LedgerSnapshot }>();

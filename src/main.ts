@@ -4,6 +4,8 @@ import { LedgerApp } from "./ledger-app";
 import { receiptUploadFetch } from "./ledger-api";
 import { Dashboard } from "./dashboard";
 import { startSite, transitionWithLoader } from "./loading";
+import { startPageScrollbar } from "./page-scrollbar";
+import { toPublicLedger } from "./public-ledger-data";
 import { isMockEnvironment, MockLedger, mockCatalog } from "./mock-ledger";
 import { readSupabaseConfig } from "./supabase-config";
 import "./styles.css";
@@ -14,6 +16,7 @@ if (!app) {
 }
 
 document.documentElement.dataset.theme = "light";
+startPageScrollbar();
 
 async function initApp(): Promise<void> {
   if (!app) {
@@ -33,7 +36,7 @@ async function initApp(): Promise<void> {
         await transitionWithLoader(() => dashboard.render());
       });
     };
-    renderSignInGate(root, null, showLogin);
+    renderSignInGate(root, null, showLogin, async () => toPublicLedger(await ledger.load()));
     return;
   }
 

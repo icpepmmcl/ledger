@@ -470,7 +470,7 @@ test("collection people set the goal, track each person, and keep sponsor money 
   assert.equal(memberTotal(collection, snapshot.transactions), 40);
   assert.equal(collectionTotal(collection, snapshot.transactions), 140);
   const card = renderCollection(collection, snapshot.transactions, true, 0);
-  assert.match(card, />1\/2 paid</);
+  assert.match(card, />1 of 2 paid</);
   assert.match(card, />Sponsors</);
   assert.match(card, /Ana · /);
 

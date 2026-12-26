@@ -243,7 +243,6 @@ export class Dashboard {
   }
 
   private renderDashboard(initialDate?: string, viewState?: DashboardViewState): void {
-    document.documentElement.classList.remove("login-active");
     const grandTotal = this.wallets.reduce((sum, w) => sum + w.balance, 0);
     const hasProjection = this.collectionsEnabled && this.collections.some((collection) => !collection.archived && collection.target !== null);
     if (!hasProjection) this.totalSlide = "current";

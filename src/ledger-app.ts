@@ -4,6 +4,7 @@ import { loadCatalog } from "./catalog";
 import { Dashboard } from "./dashboard";
 import { LedgerRequestError, SupabaseLedger } from "./ledger-api";
 import { transitionWithLoader } from "./loading";
+import { parsePublicLedger, type PublicLedger } from "./public-ledger-data";
 import { showToast } from "./notifications";
 
 export class LedgerApp {
@@ -60,7 +61,7 @@ export class LedgerApp {
   private render(): void {
     this.dashboard?.destroy();
     if (this.view === "signin") {
-      renderSignInGate(this.root, null, () => this.setView("login"));
+      renderSignInGate(this.root, null, () => this.setView("login"), () => this.loadPublicLedger());
       return;
     }
 
@@ -76,9 +77,14 @@ export class LedgerApp {
     }
   }
 
+  private async loadPublicLedger(): Promise<PublicLedger> {
+    const { data, error } = await this.client.rpc("public_ledger");
+    if (error) throw error;
+    return parsePublicLedger(data);
+  }
+
   private async loadDashboard(): Promise<void> {
     const request = ++this.catalogRequest;
-    document.documentElement.classList.remove("login-active");
     this.root.innerHTML = `<main class="catalog-state"><div class="catalog-state__card"><p role="status">Loading the ledger…</p></div></main>`;
     try {
       const [catalog, snapshot] = await Promise.all([loadCatalog(this.client), this.ledger.load()]);

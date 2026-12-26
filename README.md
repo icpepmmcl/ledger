@@ -11,7 +11,7 @@ A financial ledger for ICpEP-MMCL officers, built with TypeScript, Vite, and Sup
 - Group income in collections, track progress toward goals (overall and per person), and preview the potential grand total.
 - Keep open dashboards updated through Supabase Realtime.
 
-All signed-in officers can view the detailed ledger and receipts. Only authorized editors can make changes. The public ledger and reports are planned, not yet available.
+All signed-in officers can view the detailed ledger and receipts. Only authorized editors can make changes. Visitors who are not signed in see a view-only ledger: the grand total, wallet balances, collections and transactions, without member names, officer positions or receipts. It reads from the `public_ledger()` database function, which must exist in Supabase. Reports are planned, not yet available.
 
 ## Getting started
 

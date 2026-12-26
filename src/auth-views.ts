@@ -1,6 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { escapeHtml } from "./accounts";
 import { transitionWithLoader } from "./loading";
 import { dismissErrorToasts, showToast } from "./notifications";
+import { renderPublicActivity } from "./public-ledger";
+import type { PublicLedger } from "./public-ledger-data";
 import { asset, GRADIENT_URL, renderSiteFooter, renderSiteHeader, renderSocialLinks } from "./shared-ui";
 import { signInWithUsername } from "./username-auth";
 
@@ -8,24 +11,14 @@ export function renderSignInGate(
   root: HTMLDivElement,
   message: string | null = null,
   onSignIn: (() => void) | null = null,
+  loadPublic: (() => Promise<PublicLedger>) | null = null,
 ): void {
-  document.documentElement.classList.add("login-active");
   root.innerHTML = `
     <div class="public-ledger">
-      <video
-        class="signin-gate__background"
-        src="${GRADIENT_URL}"
-        aria-hidden="true"
-        autoplay
-        muted
-        loop
-        playsinline
-      ></video>
       ${renderSiteHeader()}
       <main class="signin-gate">
-        <div class="signin-gate__content">
-          <h1>Public Ledger</h1>
-          <p class="signin-gate__message">The public ledger is still in development. Please check back soon.</p>
+        <div class="signin-gate__content public-card">
+          <video class="public-banner" src="${GRADIENT_URL}" aria-hidden="true" autoplay muted loop playsinline></video>
           <p class="signin-gate__officer">Are you an officer? <button class="signin-gate__link" type="button" id="signin-btn" ${onSignIn ? "" : "disabled"}>Sign in</button></p>
         </div>
       </main>
@@ -41,6 +34,43 @@ export function renderSignInGate(
   btn?.addEventListener("click", async () => {
     await transitionWithLoader(() => onSignIn?.());
   });
+
+  if (loadPublic) void showPublicLedger(root.querySelector<HTMLElement>(".public-card")!, loadPublic);
+}
+
+// The card is left empty if the ledger cannot be loaded, for example before the database function exists.
+async function showPublicLedger(card: HTMLElement, load: () => Promise<PublicLedger>): Promise<void> {
+  try {
+    const data = await load();
+    const { accounts } = data;
+    if (!card.isConnected) return;
+    const total = accounts.flatMap((account) => account.wallets).reduce((sum, wallet) => sum + Math.round(wallet.balance * 100), 0) / 100;
+    card.insertAdjacentHTML("beforeend", `
+      <div class="grand-total-card">
+        <div class="grand-total-card__content">
+          <div class="grand-total__label">Grand Total</div>
+          <p class="grand-total__amount">₱${total.toLocaleString()}</p>
+        </div>
+      </div>
+      <div class="accounts__grid">
+        ${accounts.map((account) => `
+          <div class="account-card" aria-pressed="true">
+            <span class="account-card__wallets">
+              ${account.wallets.map((wallet) => `
+                <span class="account-card__wallet">
+                  <span class="account-card__name">${escapeHtml(wallet.type)}</span>
+                  <span class="account-card__balance">₱${wallet.balance.toLocaleString()}</span>
+                </span>`).join("")}
+            </span>
+          </div>`).join("")}
+      </div>
+      <div class="public-activity"></div>
+      <p class="public-contact">Need a receipt? <a href="https://www.facebook.com/icpepmmcl" target="_blank" rel="noopener noreferrer">Contact us</a></p>
+    `);
+    renderPublicActivity(card.querySelector<HTMLElement>(".public-activity")!, data);
+  } catch (error) {
+    console.error("Could not load the public ledger.", error);
+  }
 }
 
 export function renderLogin(
@@ -49,7 +79,6 @@ export function renderLogin(
   message: string | null,
   onMockSignIn?: () => Promise<void>,
 ): void {
-  document.documentElement.classList.add("login-active");
   const canSignIn = client !== null || onMockSignIn !== undefined;
   root.innerHTML = `
     <main class="login-layout">
