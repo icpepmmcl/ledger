@@ -77,7 +77,7 @@ function renderMembers(collection: Collection, transactions: readonly Transactio
         <ul class="collection-card__entries collection-card__people">
           ${rows.map((row) => `<li class="collection-card__person">
             <span class="collection-card__person-name">${escapeHtml(row.name)}</span>
-            <span class="collection-card__person-amount${Math.round(row.paid * 100) >= Math.round(row.goal * 100) ? " collection-card__person-amount--paid" : ""}">₱${row.paid.toLocaleString()} / ₱${row.goal.toLocaleString()}</span>
+            <span class="collection-card__person-amount${Math.round(row.paid * 100) >= Math.round(row.goal * 100) ? " collection-card__person-amount--paid" : ""}"><span class="money-figure">₱${row.paid.toLocaleString()}</span><span class="money-of">of</span><span class="money-figure">₱${row.goal.toLocaleString()}</span></span>
             <div class="collection-card__progress" role="progressbar" aria-label="${escapeHtml(row.name)} progress" aria-valuemin="0" aria-valuemax="${row.goal}" aria-valuenow="${Math.min(row.paid, row.goal)}"><span style="width: ${Math.min(100, row.paid / row.goal * 100)}%"></span></div>
           </li>`).join("")}
           ${collection.acceptsSponsors || other > 0 ? `<li class="collection-card__person collection-card__person--other">

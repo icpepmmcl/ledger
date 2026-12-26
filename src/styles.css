@@ -3960,10 +3960,9 @@ html.is-loading .transactions {
 }
 
 /* ===== Card slide and counting numbers ===== */
+/* Digit spans stay inline: the font's tabular figures set the width. A fixed width here was narrower than the digits and made them collide. */
 .digit {
-  display: inline-block;
-  width: 0.47em;
-  text-align: center;
+  display: inline;
 }
 
 /* Cards arrive one by one */
@@ -4351,5 +4350,238 @@ body.site-animate .account-card {
   .tx-date-picker:not([hidden]) {
     opacity: 0;
     translate: 0 -0.4rem;
+  }
+}
+
+/* ===== Round 2: sans figures and controls, one toolbar row, compact collections ===== */
+
+/* Money uses Bona Nova SC: it has tabular figures and the ₱ glyph, so amounts keep one width per digit and no fallback font. */
+.tx-item__amount,
+.tx-item__history-amount,
+.tx-group__total,
+.grand-total__amount,
+.grand-total__projection,
+.account-card__balance,
+.collection-card__totals,
+.collection-card__person-amount {
+  font-family: var(--font-label);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Counts and controls use the body serif. */
+.collection-card__count,
+.filter-chip,
+.tx-collapse-toggle {
+  font-family: var(--font-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.filter-chip,
+.tx-collapse-toggle {
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+
+/* "₱450 of ₱450" reads as a sentence and keeps both figures on one baseline. */
+.collection-card__person-amount {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4em;
+  white-space: nowrap;
+}
+
+.money-of {
+  color: var(--color-muted);
+  font-size: 0.78em;
+}
+
+/* Collapse all is a quiet icon control, not another outlined pill. */
+.transactions__view-controls .tx-collapse-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 0;
+  padding: 0.3rem 0.6rem 0.3rem 0.35rem;
+  border: 1px dashed transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-muted);
+}
+
+.transactions__view-controls .tx-collapse-toggle:hover,
+.transactions__view-controls .tx-collapse-toggle:focus-visible {
+  border-color: var(--color-line-strong);
+  background: var(--color-surface-muted);
+  color: var(--color-ink);
+}
+
+.tx-collapse-toggle__icon {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0.2rem;
+  border-radius: 50%;
+  background: var(--color-surface-muted);
+  transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.tx-collapse-toggle[aria-pressed="true"] .tx-collapse-toggle__icon {
+  transform: rotate(180deg);
+}
+
+.transactions__view-controls .tx-collapse-toggle[aria-pressed="true"] {
+  border-color: transparent;
+  color: var(--color-red);
+}
+
+:root[data-theme="dark"] .transactions__view-controls .tx-collapse-toggle[aria-pressed="true"] {
+  color: var(--color-expense);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tx-collapse-toggle__icon {
+    transition: none;
+  }
+}
+
+/* Phones: the pills and the collapse control share one row. Pills scroll sideways if they run out of room. */
+@media (max-width: 600px) {
+  .transactions__filters {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .transactions__chips {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 0.2rem 0.2rem 0.2rem 0;
+  }
+
+  .transactions__chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .transactions__chips .filter-chip {
+    flex: none;
+    padding: 0.35rem 0.65rem;
+    font-size: 0.92rem;
+  }
+
+  .transactions__view-controls {
+    flex: none;
+    margin-left: 0;
+  }
+
+  .transactions__view-controls .tx-collapse-toggle {
+    width: 2.2rem;
+    height: 2.2rem;
+    padding: 0;
+    justify-content: center;
+    gap: 0;
+    border: 1px solid var(--color-line-strong);
+    background: var(--color-surface);
+    color: var(--color-ink);
+  }
+
+  .transactions__view-controls .tx-collapse-toggle__icon {
+    width: 2.2rem;
+    height: 2.2rem;
+    padding: 0.55rem;
+    background: transparent;
+  }
+
+  /* The label is still read by screen readers but takes no room on screen. */
+  .transactions__view-controls .tx-collapse-toggle__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .transactions__view-controls .tx-collapse-toggle {
+    position: relative;
+  }
+}
+
+/* Compact collection banner: title on the left, the combined total as a pill on the right. */
+.transactions__list[data-density="compact"] .tx-group__header {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.5rem 0.45rem 1.25rem;
+}
+
+.transactions__list[data-density="compact"] .tx-group__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transactions__list[data-density="compact"] .tx-group__summary {
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.transactions__list[data-density="compact"] .tx-group__count {
+  font-family: var(--font-body);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  opacity: 0.85;
+  white-space: nowrap;
+}
+
+.transactions__list[data-density="compact"] .tx-group__total {
+  display: inline-block;
+  padding: 0.18rem 0.65rem;
+  border-radius: 999px;
+  background: var(--color-white);
+  color: var(--color-red);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.35;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.transactions__list[data-density="compact"] .tx-group__total::before {
+  content: none;
+}
+
+/* Compact rows in a collection: the title has a fixed width, so the person and the category line up in columns. */
+.transactions__list[data-density="compact"] .tx-group .tx-item-shell:not(.is-expanded) .tx-item__desc {
+  flex: 0 0 min(9.5rem, 46%);
+  width: min(9.5rem, 46%);
+}
+
+.transactions__list[data-density="compact"] .tx-group .tx-item-shell:not(.is-expanded) .tx-item__member {
+  order: 1;
+}
+
+/* Touch screens: animate only transform and opacity. Shadows and corners repaint on every frame, which stutters on phones. */
+@media (hover: none), (pointer: coarse) {
+  .transactions__list[data-density] .tx-item-shell,
+  .transactions__list[data-density] .tx-item-shell::before,
+  .transactions__list[data-density] .tx-item {
+    transition: none;
+  }
+
+  .transactions__list[data-density] .tx-item {
+    transition: transform 180ms ease;
+  }
+
+  .transactions__list[data-density] .tx-item.is-swiping {
+    transition: none;
   }
 }

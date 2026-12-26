@@ -1,7 +1,7 @@
 import { addAccountWallet, availableAccountPositions, createAccount, escapeHtml, visibleAccountPositions, ZERO_BALANCE_ERROR, type Wallet } from "./accounts";
 import type { Catalog } from "./catalog";
 import { LedgerRequestError, type Ledger, type LedgerAction, type LedgerSnapshot } from "./ledger-api";
-import { animateDisclosures, setDisclosure } from "./disclosure";
+import { animateDisclosures, setDisclosures } from "./disclosure";
 import { LedgerSync } from "./ledger-sync";
 import { prefersReducedMotion, tabular } from "./loading";
 import { dismissToast, showToast } from "./notifications";
@@ -15,6 +15,12 @@ import { MAX_RECEIPT_BYTES, RECEIPT_TYPES, RECEIPT_UPLOAD_ERROR } from "./receip
 import { collectionProjection, membersError, membersGoal, parseMemberNames, renderCollection, type Collection, type CollectionMember } from "./collections";
 import { TransactionReceiptCreation } from "./transaction-receipt";
 import { groupByCollection, groupCountLabel, groupSummary, isGroupRun } from "./transaction-groups";
+
+// The label sits in its own span so the icon and the visually hidden text can change separately.
+function setCollapseLabel(toggle: HTMLElement, collapsed: boolean): void {
+  const label = toggle.querySelector<HTMLElement>(".tx-collapse-toggle__label");
+  if (label) label.textContent = collapsed ? "Expand all" : "Collapse all";
+}
 
 type DashboardViewState = {
   selectedMonth: number;
@@ -390,7 +396,10 @@ export class Dashboard {
               <button class="filter-chip" data-filter="transfer">Transfer</button>
             </div>
             <div class="transactions__view-controls">
-              <button class="tx-collapse-toggle" type="button" id="tx-collapse-toggle" aria-pressed="false" title="Collapse or expand every date section">Collapse all</button>
+              <button class="tx-collapse-toggle" type="button" id="tx-collapse-toggle" aria-pressed="false" title="Collapse or expand every date section">
+                <svg class="tx-collapse-toggle__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6 5 5 5-5"/><path d="m7 13 5 5 5-5"/></svg>
+                <span class="tx-collapse-toggle__label">Collapse all</span>
+              </button>
             </div>
           </div>
           <div class="transactions__list" id="tx-list" data-density="compact">
@@ -1805,7 +1814,7 @@ export class Dashboard {
       if (dateFrom) dateFrom.value = acceptedDateFrom = viewState.dateFrom;
       if (dateTo) dateTo.value = acceptedDateTo = viewState.dateTo;
       collapseToggle?.setAttribute("aria-pressed", String(viewState.collapsed));
-      if (collapseToggle) collapseToggle.textContent = viewState.collapsed ? "Expand all" : "Collapse all";
+      if (collapseToggle) setCollapseLabel(collapseToggle, viewState.collapsed);
     }
 
     // One row per transaction, expanded on hover, focus or tap.
@@ -1821,9 +1830,12 @@ export class Dashboard {
       return { x: box.left - origin.left, y: box.top - origin.top, size: parseFloat(getComputedStyle(element).fontSize) };
     };
     const animateResize = (shells: HTMLElement[], change: () => void): void => {
+      // Touch screens skip the per-part glide: it measures and animates every title, price and
+      // name in the card on each tap, which is what made phones stutter. The card and its height still animate.
+      const touch = window.matchMedia("(hover: none), (pointer: coarse)").matches;
       const items = shells.map((shell) => {
         const card = shell.querySelector<HTMLElement>(".tx-item")!;
-        return { shell, card, parts: [...card.querySelectorAll<HTMLElement>(GLIDING)] };
+        return { shell, card, parts: touch ? [] : [...card.querySelectorAll<HTMLElement>(GLIDING)] };
       });
       const measure = ({ shell, card }: (typeof items)[number]) => {
         const { paddingTop, paddingBottom, paddingLeft, paddingRight } = getComputedStyle(card);
@@ -2194,10 +2206,8 @@ const toggleType = (filter: string): void => {
     collapseToggle?.addEventListener("click", () => {
       const collapsed = collapseToggle.getAttribute("aria-pressed") !== "true";
       collapseToggle.setAttribute("aria-pressed", String(collapsed));
-      collapseToggle.textContent = collapsed ? "Expand all" : "Collapse all";
-      list.querySelectorAll<HTMLDetailsElement>("details.tx-date-section").forEach((section) => {
-        setDisclosure(section, !collapsed);
-      });
+      setCollapseLabel(collapseToggle, collapsed);
+      setDisclosures([...list.querySelectorAll<HTMLDetailsElement>("details.tx-date-section")], !collapsed);
     });
     chips.forEach((chip) => {
       chip.addEventListener("click", () => toggleType(chip.dataset.filter ?? "all"));
@@ -2908,10 +2918,13 @@ const toggleType = (filter: string): void => {
       showToast("Transaction updated.", "info");
     });
 
+    // Runs on every frame of a resize, so it reads every height before writing any class. Toggling
+    // between reads would force a layout per card.
     const updateTransactionCardDensity = (): void => {
-      list.querySelectorAll<HTMLElement>(".tx-item").forEach((card) => {
-        if (resizing.get(card)?.playState !== "running") card.classList.toggle("is-tall", card.offsetHeight >= 180);
-      });
+      const cards = [...list.querySelectorAll<HTMLElement>(".tx-item")]
+        .filter((card) => resizing.get(card)?.playState !== "running");
+      const heights = cards.map((card) => card.offsetHeight);
+      cards.forEach((card, index) => card.classList.toggle("is-tall", heights[index] >= 180));
     };
     const cardObserver = "ResizeObserver" in window
       ? new ResizeObserver(updateTransactionCardDensity)

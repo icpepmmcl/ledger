@@ -3,32 +3,53 @@ import { prefersReducedMotion } from "./loading";
 const running = new WeakMap<HTMLDetailsElement, Animation>();
 
 export function setDisclosure(details: HTMLDetailsElement, open: boolean): void {
-  const from = details.offsetHeight;
-  running.get(details)?.cancel();
-  running.delete(details);
-  delete details.dataset.closing;
-  if (prefersReducedMotion() || !from) {
-    details.open = open;
-    return;
-  }
-  if (open) details.open = true;
-  else if (!details.open) return;
-  else details.dataset.closing = "";
-  const summary = details.querySelector<HTMLElement>(":scope > summary")!;
-  const to = open ? details.offsetHeight : summary.offsetHeight + details.offsetHeight - details.clientHeight;
-  const animation = details.animate(
-    [{ height: `${from}px`, overflow: "hidden" }, { height: `${to}px`, overflow: "hidden" }],
-    // A closing section holds its last frame until it is really closed, so it cannot flash open.
-    { duration: 240, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", fill: open ? "none" : "forwards" },
-  );
-  running.set(details, animation);
-  animation.onfinish = () => {
+  setDisclosures([details], open);
+}
+
+// Changes many sections at once. Every start height is read before anything is written, and
+// every end height is read after all the writes, so the page lays out twice in total rather
+// than twice per section. Collapse all used to interleave the two and stutter on phones.
+export function setDisclosures(sections: readonly HTMLDetailsElement[], open: boolean): void {
+  const reduced = prefersReducedMotion();
+  const starts = sections.map((details) => (reduced ? 0 : details.offsetHeight));
+
+  const animated: { details: HTMLDetailsElement; from: number }[] = [];
+  sections.forEach((details, index) => {
+    running.get(details)?.cancel();
     running.delete(details);
-    if (open) return;
-    details.open = false;
     delete details.dataset.closing;
-    animation.cancel();
-  };
+    if (reduced || !starts[index]) {
+      details.open = open;
+      return;
+    }
+    if (open) details.open = true;
+    else if (!details.open) return;
+    else details.dataset.closing = "";
+    animated.push({ details, from: starts[index] });
+  });
+
+  const ends = animated.map(({ details }) => {
+    if (open) return details.offsetHeight;
+    const summary = details.querySelector<HTMLElement>(":scope > summary")!;
+    return summary.offsetHeight + details.offsetHeight - details.clientHeight;
+  });
+
+  animated.forEach(({ details, from }, index) => {
+    const to = ends[index];
+    const animation = details.animate(
+      [{ height: `${from}px`, overflow: "hidden" }, { height: `${to}px`, overflow: "hidden" }],
+      // A closing section holds its last frame until it is really closed, so it cannot flash open.
+      { duration: 240, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", fill: open ? "none" : "forwards" },
+    );
+    running.set(details, animation);
+    animation.onfinish = () => {
+      running.delete(details);
+      if (open) return;
+      details.open = false;
+      delete details.dataset.closing;
+      animation.cancel();
+    };
+  });
 }
 
 export function animateDisclosures(container: HTMLElement): void {
