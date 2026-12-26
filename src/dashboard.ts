@@ -1858,7 +1858,10 @@ export class Dashboard {
         const to = after[index];
         if (!card.offsetHeight || from.card.height === to.card.height) return;
         resizing.set(card, card.animate([{ ...from.card, overflow: "hidden" }, { ...to.card, overflow: "hidden" }], TIMING));
-        resizing.set(shell, shell.animate([from.shell, to.shell], TIMING));
+        // An unchanged width and margin would still cost a layout pass on every frame.
+        if (JSON.stringify(from.shell) !== JSON.stringify(to.shell)) {
+          resizing.set(shell, shell.animate([from.shell, to.shell], TIMING));
+        }
         // Measured with the animations on their first frame, so each part starts exactly where it was.
         parts.forEach((part, partIndex) => {
           const old = from.parts[partIndex];
@@ -2918,16 +2921,16 @@ const toggleType = (filter: string): void => {
       showToast("Transaction updated.", "info");
     });
 
-    // Runs on every frame of a resize, so it reads every height before writing any class. Toggling
-    // between reads would force a layout per card.
-    const updateTransactionCardDensity = (): void => {
-      const cards = [...list.querySelectorAll<HTMLElement>(".tx-item")]
+    // Runs on every frame of a resize, so it looks only at the cards that changed size, and reads every
+    // height before writing any class. Toggling between reads would force a layout per card.
+    const updateTransactionCardDensity = (changed?: readonly Element[]): void => {
+      const cards = ((changed ?? [...list.querySelectorAll(".tx-item")]) as HTMLElement[])
         .filter((card) => resizing.get(card)?.playState !== "running");
       const heights = cards.map((card) => card.offsetHeight);
       cards.forEach((card, index) => card.classList.toggle("is-tall", heights[index] >= 180));
     };
     const cardObserver = "ResizeObserver" in window
-      ? new ResizeObserver(updateTransactionCardDensity)
+      ? new ResizeObserver((entries) => updateTransactionCardDensity(entries.map((entry) => entry.target)))
       : null;
     this.cleanupDashboard = () => {
       cardObserver?.disconnect();

@@ -4197,11 +4197,18 @@ body.site-animate .account-card {
   white-space: nowrap;
 }
 
-.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded) .tx-item__category {
-  order: 2;
+/* A dot stands in for the category pill. Every row has one, so the titles stack in one column. */
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded) .tx-item__main::before {
   flex: none;
-  padding: 0.1rem 0.5rem;
-  font-size: 0.65rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--color-red);
+  content: "";
+}
+
+.transactions__list[data-density="compact"] .tx-item-shell--voided:not(.is-expanded) .tx-item__main::before {
+  background: var(--color-muted);
 }
 
 .transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded) .tx-item__member {
@@ -4218,7 +4225,7 @@ body.site-animate .account-card {
 }
 
 .transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded) :is(
-  .tx-item__meta, .tx-item__wallet, .tx-item__actions, .tx-item__history, .tx-item__void-details,
+  .tx-item__category, .tx-item__meta, .tx-item__wallet, .tx-item__actions, .tx-item__history, .tx-item__void-details,
   .tx-item__banners, .tx-item__drag-hint
 ) {
   display: none;
@@ -4583,5 +4590,14 @@ body.site-animate .account-card {
 
   .transactions__list[data-density] .tx-item.is-swiping {
     transition: none;
+  }
+
+  /* Rows move on every frame while one opens. A single tight shadow is far cheaper to repaint than three wide ones. */
+  .transactions__list[data-density] :is(.tx-item-shell, .tx-group) {
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.1);
+  }
+
+  .transactions__list[data-density] .tx-group__body > .tx-item-shell:not(.is-expanded) {
+    box-shadow: none;
   }
 }
