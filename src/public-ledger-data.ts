@@ -14,25 +14,30 @@ export type PublicTransaction = {
   voided: boolean;
 };
 
+export type PublicWallet = { type: string; balance: number };
+
 export type PublicLedger = {
-  // One entry per account. The officer position that holds it is deliberately left out.
-  accounts: { wallets: { type: string; balance: number }[] }[];
+  // One total per wallet type, across every account, so nothing shows how the money is split.
+  wallets: PublicWallet[];
   collections: { title: string; total: number; target: number | null }[];
   transactions: PublicTransaction[];
 };
 
 const cents = (value: number): number => Math.round(value * 100);
 
+function combineByType(wallets: readonly PublicWallet[]): PublicWallet[] {
+  const totals = new Map<string, number>();
+  for (const wallet of wallets) totals.set(wallet.type, (totals.get(wallet.type) ?? 0) + cents(wallet.balance));
+  return [...totals].sort(([a], [b]) => a.localeCompare(b)).map(([type, total]) => ({ type, balance: total / 100 }));
+}
+
 export function toPublicLedger(snapshot: LedgerSnapshot): PublicLedger {
-  // The same accounts and wallets the officer view shows: funded accounts, without their empty closed wallets.
-  const accounts = visibleAccountPositions(snapshot.wallets).map((position) => ({
-    wallets: snapshot.wallets
-      .filter((wallet) => wallet.position === position && (!wallet.inactive || wallet.balance !== 0))
-      .map((wallet) => ({ type: wallet.type, balance: wallet.balance })),
-  }));
+  // The wallets the officer view shows: those of funded accounts, without their empty closed ones.
+  const funded = new Set(visibleAccountPositions(snapshot.wallets));
+  const wallets = combineByType(snapshot.wallets.filter((wallet) => funded.has(wallet.position) && (!wallet.inactive || wallet.balance !== 0)));
   const collections = snapshot.collections ?? [];
   return {
-    accounts,
+    wallets,
     collections: collections.filter((collection) => !collection.archived).map((collection) => ({
       title: collection.title,
       total: snapshot.transactions.reduce((sum, transaction) =>
@@ -69,9 +74,9 @@ const money = (value: unknown): number => typeof value === "number" && Number.is
 export function parsePublicLedger(value: unknown): PublicLedger {
   const data = record(value);
   return {
-    accounts: list(data.accounts).map(record).map((account) => ({
-      wallets: list(account.wallets).map(record).map((wallet) => ({ type: text(wallet.type), balance: money(wallet.balance) })),
-    })),
+    // The response groups wallets under accounts. They are merged here too, whatever the database sends.
+    wallets: combineByType(list(data.accounts).map(record).flatMap((account) =>
+      list(account.wallets).map(record).map((wallet) => ({ type: text(wallet.type), balance: money(wallet.balance) })))),
     collections: list(data.collections).map(record).map((collection) => ({
       title: text(collection.title),
       total: money(collection.total),

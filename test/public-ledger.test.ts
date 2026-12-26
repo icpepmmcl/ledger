@@ -11,10 +11,22 @@ test("the public ledger leaves out names, positions, receipts and reasons", asyn
   }
 });
 
-test("public balances are listed per account and collection totals skip voided payments", async () => {
+test("public balances are totalled per wallet type and collection totals skip voided payments", async () => {
   const data = toPublicLedger(withPublicSamples(await new MockLedger().load()));
-  assert.deepEqual(data.accounts, [{ wallets: [{ type: "Cash", balance: 1900 }] }]);
+  assert.deepEqual(data.wallets, [{ type: "Cash", balance: 1900 }]);
   assert.deepEqual(data.collections, [{ title: "Sample collection", total: 900, target: 1800 }]);
+});
+
+test("wallets of the same type are combined across accounts", () => {
+  const { wallets } = parsePublicLedger({
+    accounts: [
+      { wallets: [{ type: "Cash", balance: 100.1 }, { type: "GCash", balance: 5 }] },
+      { wallets: [{ type: "Cash", balance: 200.2 }] },
+    ],
+    collections: [],
+    transactions: [],
+  });
+  assert.deepEqual(wallets, [{ type: "Cash", balance: 300.3 }, { type: "GCash", balance: 5 }]);
 });
 
 test("parsing drops unknown fields and rejects malformed responses", () => {

@@ -42,9 +42,9 @@ export function renderSignInGate(
 async function showPublicLedger(card: HTMLElement, load: () => Promise<PublicLedger>): Promise<void> {
   try {
     const data = await load();
-    const { accounts } = data;
+    const { wallets } = data;
     if (!card.isConnected) return;
-    const total = accounts.flatMap((account) => account.wallets).reduce((sum, wallet) => sum + Math.round(wallet.balance * 100), 0) / 100;
+    const total = wallets.reduce((sum, wallet) => sum + Math.round(wallet.balance * 100), 0) / 100;
     card.insertAdjacentHTML("beforeend", `
       <div class="grand-total-card">
         <div class="grand-total-card__content">
@@ -53,14 +53,13 @@ async function showPublicLedger(card: HTMLElement, load: () => Promise<PublicLed
         </div>
       </div>
       <div class="accounts__grid">
-        ${accounts.map((account) => `
+        ${wallets.map((wallet) => `
           <div class="account-card" aria-pressed="true">
             <span class="account-card__wallets">
-              ${account.wallets.map((wallet) => `
-                <span class="account-card__wallet">
-                  <span class="account-card__name">${escapeHtml(wallet.type)}</span>
-                  <span class="account-card__balance">₱${wallet.balance.toLocaleString()}</span>
-                </span>`).join("")}
+              <span class="account-card__wallet">
+                <span class="account-card__name">${escapeHtml(wallet.type)}</span>
+                <span class="account-card__balance">₱${wallet.balance.toLocaleString()}</span>
+              </span>
             </span>
           </div>`).join("")}
       </div>
