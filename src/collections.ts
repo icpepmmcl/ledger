@@ -243,7 +243,7 @@ export function renderCollection(collection: Collection, transactions: readonly 
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
         </summary>
         <ul class="collection-card__entries">
-          ${entries.map((transaction) => `<li><span><strong>${escapeHtml(transaction.description)}${transaction.void ? " (voided)" : ""}</strong><small>${escapeHtml(payer(transaction) + transaction.date)}</small></span><strong${transaction.type === "expense" && !transaction.void ? ' class="collection-card__expense"' : ""}>${transaction.void ? "Voided" : `${transaction.type === "expense" ? "−" : "+"} ₱${transaction.amount.toLocaleString()}`}</strong></li>`).join("") || "<li>No transactions yet.</li>"}
+          ${entries.map((transaction) => `<li><span><strong>${escapeHtml(transaction.description)}${transaction.void ? " (voided)" : ""}</strong><small>${escapeHtml(payer(transaction))}<span class="collection-card__date">${escapeHtml(transaction.date)}</span></small></span><strong${transaction.type === "expense" && !transaction.void ? ' class="collection-card__expense"' : ""}>${transaction.void ? "Voided" : `${transaction.type === "expense" ? "−" : "+"} ₱${transaction.amount.toLocaleString()}`}</strong></li>`).join("") || "<li>No transactions yet.</li>"}
         </ul>
       </details>
       <details class="collection-card__details">

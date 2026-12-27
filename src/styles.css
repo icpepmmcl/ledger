@@ -1555,12 +1555,16 @@ input:disabled {
   overflow-wrap: anywhere;
 }
 
+/* The title wraps instead: an amount or date never breaks in two. */
 .collection-card__entries li > strong {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: none;
   color: var(--color-income);
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+}
+
+.collection-card__date {
+  white-space: nowrap;
 }
 
 .collection-card__entries li strong {
