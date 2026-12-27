@@ -10,6 +10,7 @@ export type TransactionInput = {
   category: string;
   walletId: string;
   toWalletId: string;
+  note?: string;
 };
 
 export function transactionWallets(wallets: readonly Wallet[]): Wallet[] {
@@ -157,6 +158,32 @@ export function editTransactionTitle(
   };
 }
 
+export function editTransactionNote(
+  transaction: Transaction,
+  note: string,
+  reason: string,
+): { transaction: Transaction; error?: never } | { error: string; transaction?: never } {
+  if (transaction.void) return { error: "Voided transactions cannot be edited." };
+  const description = reason.trim();
+  if (!description) return { error: "Enter a reason for the edit." };
+  const nextNote = note.trim();
+  if (nextNote.length > 500) return { error: "Enter a note up to 500 characters." };
+  if (nextNote === (transaction.note ?? "")) return { error: "Enter a note different from the current note." };
+  return {
+    transaction: {
+      ...transaction,
+      note: nextNote || undefined,
+      editHistory: [...transaction.editHistory, {
+        description,
+        kind: "note",
+        noteValue: nextNote || null,
+        amount: transaction.amount,
+        createdAt: new Date().toISOString(),
+      }],
+    },
+  };
+}
+
 export function editTransactionDate(
   transaction: Transaction,
   date: string,
@@ -195,6 +222,8 @@ export function createTransaction(
 ): { wallets: Wallet[]; transaction: Transaction; error?: never } | { error: string; wallets?: never; transaction?: never } {
   const description = input.description.trim();
   if (!description) return { error: "Enter a title." };
+  const note = input.note?.trim() ?? "";
+  if (note.length > 500) return { error: "Enter a note up to 500 characters." };
   const cents = Math.round(input.amount * 100);
   if (!Number.isFinite(input.amount) || input.amount <= 0 || !Number.isSafeInteger(cents) ||
       Math.abs(input.amount * 100 - cents) > 0.000001 || cents === 0) {
@@ -230,6 +259,7 @@ export function createTransaction(
     initialAmount: input.amount,
     description,
     editHistory: [],
+    ...(note ? { note } : {}),
     ...(input.type === "transfer"
       ? { fromWallet: source.name, toWallet: destination!.name }
       : category

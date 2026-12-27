@@ -1026,6 +1026,14 @@ input:disabled {
   }
 }
 
+/* Six tabs have to fit a narrow phone. */
+@media (max-width: 30rem) {
+  .edit-kind__option {
+    padding-inline: 0.15rem;
+    font-size: 0.85rem;
+  }
+}
+
 .edit-kind ~ .account-form {
   padding-top: 1rem;
 }
@@ -3176,6 +3184,13 @@ input:disabled {
   text-align: right;
 }
 
+.tx-item__history-note {
+  grid-column: 1 / -1;
+  font-family: var(--font-label);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .tx-item__history-amount {
   color: var(--color-ink);
   font-variant-numeric: tabular-nums;
@@ -4102,6 +4117,18 @@ body.site-animate .account-card {
 }
 
 /* ===== Collection groups and the person line ===== */
+.tx-item__note {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 0.9rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.account-form textarea {
+  resize: vertical;
+}
+
 .tx-item__member {
   display: inline-flex;
   align-items: center;
@@ -4240,7 +4267,7 @@ body.site-animate .account-card {
 }
 
 .transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded) :is(
-  .tx-item__category, .tx-item__meta, .tx-item__wallet, .tx-item__actions, .tx-item__history, .tx-item__void-details,
+  .tx-item__category, .tx-item__meta, .tx-item__note, .tx-item__wallet, .tx-item__actions, .tx-item__history, .tx-item__void-details,
   .tx-item__banners, .tx-item__drag-hint
 ) {
   display: none;
@@ -4959,6 +4986,7 @@ small,
 .tx-item__wallet,
 .tx-item__copy-id-text,
 .tx-item__member,
+.tx-item__note,
 .tx-item__history-entry,
 .tx-group__summary,
 .account-form__wallet label span,

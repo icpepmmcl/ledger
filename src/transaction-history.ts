@@ -3,11 +3,12 @@ import { formatDateLabel } from "./transaction-calendar.ts";
 
 export type TransactionEdit = {
   description: string;
-  kind?: "amount" | "receipt" | "category" | "title" | "date";
+  kind?: "amount" | "receipt" | "category" | "title" | "date" | "note";
   receiptVersionId?: string;
   category?: string | null;
   titleValue?: string;
   dateValue?: string;
+  noteValue?: string | null;
   // Amount after this edit, not the adjustment itself.
   amount: number;
   createdAt?: string;
@@ -41,6 +42,7 @@ export type Transaction = {
   createdByPosition?: string;
   editHistory: TransactionEdit[];
   hasReceipt?: boolean;
+  note?: string;
   collectionId?: string;
   collectionMemberId?: string;
   void?: TransactionVoid;
@@ -102,6 +104,8 @@ export function renderTransactionHistory(transaction: Transaction): string {
                   ? `<span class="tx-item__history-category">Renamed to ${escapeHtml(entry.titleValue ?? "")}</span>`
                   : entry.kind === "date"
                   ? `<span class="tx-item__history-category">Dated ${escapeHtml(entry.dateValue ? formatDateLabel(entry.dateValue) : "")}</span>`
+                  : entry.kind === "note"
+                  ? `<span class="tx-item__history-note">${entry.noteValue ? escapeHtml(entry.noteValue) : "Note removed"}</span>`
                   : entry.kind === "category"
                   ? `<span class="tx-item__history-category">${entry.category ? escapeHtml(entry.category) : "Category removed"}</span>`
                   : `<span class="tx-item__history-amount ${transaction.type}">${formatHistoryAmount(entry.amount, index === 0)}</span>`}

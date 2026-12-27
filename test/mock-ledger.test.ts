@@ -509,3 +509,25 @@ test("pasted member lists are trimmed and validated", () => {
   assert.match(membersError([{ name: "Ana", goal: Number.NaN }])!, /above zero/);
   assert.equal(membersError([{ name: "Ana", goal: 10.25 }]), null);
 });
+
+test("saves an optional note with a new transaction", async () => {
+  const ledger = new MockLedger();
+  const before = await ledger.load();
+  const snapshot = await ledger.apply(crypto.randomUUID(), "create_transaction", {
+    transactionId: "noted", date: before.transactions.at(-1)!.date, type: "income", description: "Dues",
+    amount: 10, category: "Sample", walletId: "mock-cash", note: "  Paid in two parts  ",
+  });
+  assert.equal(snapshot.transactions.find((entry) => entry.id === "noted")?.note, "Paid in two parts");
+});
+
+test("edits and removes a note with history", async () => {
+  const ledger = new MockLedger();
+  const edit = (note: string, expectedNote: string) => ledger.apply(crypto.randomUUID(), "edit_transaction", {
+    transactionId: "mock-income", note, expectedNote, reason: "Details",
+  });
+  await edit("Paid at the booth", "");
+  const transaction = (await edit("", "Paid at the booth")).transactions.find((entry) => entry.id === "mock-income")!;
+  assert.equal(transaction.note, undefined);
+  assert.deepEqual(transaction.editHistory.map((entry) => entry.noteValue), ["Paid at the booth", null]);
+  await assert.rejects(edit("", ""), /different/);
+});

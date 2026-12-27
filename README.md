@@ -8,6 +8,7 @@ A financial ledger for ICpEP-MMCL officers, built with TypeScript, Vite, and Sup
 - View transaction history, search and filter records, and copy a transaction ID.
 - Correct amounts or void mistakes with a reason and an audit trail.
 - Upload and view Google Drive receipts; replacements retain the previous version.
+- Add an optional note (up to 500 characters) when recording a transaction, and edit it later with a reason; changes appear in history.
 - Group income in collections, track progress toward goals (overall and per person), and preview the potential grand total.
 - Keep open dashboards updated through Supabase Realtime.
 
@@ -64,6 +65,7 @@ The database schema, Supabase functions, policies, and migrations are managed se
 6. Deploy the separately managed collections backend and its snapshot capability before using collections in production. Until then, the app hides collections. The current officer position falls back to a generic label if its link or snapshot support is unavailable. Optional goals and collection archiving/deletion each require separately managed backend upgrades; until their capabilities are available, goals remain required and lifecycle actions are hidden.
 7. Apply the separately managed collection people database changes. The app hides people and sponsor options until the snapshot reports that capability.
 8. Deploy the separately managed transaction receipt creation and category edit changes and their snapshot capabilities. Transaction creation is unavailable until receipt creation is supported; optional categories and category editing require the category capability.
+9. To enable notes, have the ledger backend store the optional `note` (at most 500 characters) sent with `create_transaction` and `create_collected_income`, return it on each transaction in `ledger_snapshot()`, and report `notesEnabled: true`. Note edits arrive through `edit_transaction` with `note` (empty removes it), `expectedNote` and `reason`, and must add a history entry with `kind: "note"` and `noteValue` (`null` when removed). Keep notes out of `public_ledger()`. Until then, the app hides the note field.
 
 Copy `.env.example` to `.env` for a production build:
 

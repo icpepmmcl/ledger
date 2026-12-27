@@ -12,6 +12,7 @@ export type LedgerSnapshot = {
   categoryEditsEnabled?: boolean;
   titleEditsEnabled?: boolean;
   dateEditsEnabled?: boolean;
+  notesEnabled?: boolean;
   collectionsEnabled?: boolean;
   collectionGoalsOptional?: boolean;
   collectionLifecycleEnabled?: boolean;
@@ -118,11 +119,14 @@ function amount(value: unknown): number {
 function parseEdit(value: unknown): TransactionEdit {
   const entry = object(value);
   if (entry.kind !== undefined && entry.kind !== "amount" && entry.kind !== "receipt" && entry.kind !== "category" &&
-      entry.kind !== "title" && entry.kind !== "date") {
+      entry.kind !== "title" && entry.kind !== "date" && entry.kind !== "note") {
     throw new Error("The ledger response contains an invalid edit type.");
   }
   if (entry.kind === "title" && typeof entry.titleValue !== "string") {
     throw new Error("The ledger response contains an invalid title edit.");
+  }
+  if (entry.kind === "note" && entry.noteValue !== null && typeof entry.noteValue !== "string") {
+    throw new Error("The ledger response contains an invalid note edit.");
   }
   if (entry.kind === "date" && (typeof entry.dateValue !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(entry.dateValue))) {
     throw new Error("The ledger response contains an invalid date edit.");
@@ -141,6 +145,9 @@ function parseEdit(value: unknown): TransactionEdit {
       ? { kind: "category" as const, category: entry.category == null ? null : text(entry.category) }
       : {}),
     ...(entry.kind === "title" ? { kind: "title" as const, titleValue: text(entry.titleValue) } : {}),
+    ...(entry.kind === "note"
+      ? { kind: "note" as const, noteValue: entry.noteValue == null ? null : text(entry.noteValue) }
+      : {}),
     ...(entry.kind === "date" ? { kind: "date" as const, dateValue: text(entry.dateValue) } : {}),
   };
 }
@@ -167,6 +174,9 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
   }
   if (data.dateEditsEnabled !== undefined && typeof data.dateEditsEnabled !== "boolean") {
     throw new Error("The ledger response contains invalid date edit capability.");
+  }
+  if (data.notesEnabled !== undefined && typeof data.notesEnabled !== "boolean") {
+    throw new Error("The ledger response contains invalid note capability.");
   }
   if (data.collectionsEnabled !== undefined && typeof data.collectionsEnabled !== "boolean") {
     throw new Error("The ledger response contains invalid collection capability.");
@@ -259,6 +269,7 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
       throw new Error("The ledger response contains invalid receipt information.");
     }
     if (entry.hasReceipt === true) transaction.hasReceipt = true;
+    if (entry.note !== undefined && entry.note !== null) transaction.note = text(entry.note);
     if (entry.collectionId !== undefined && entry.collectionId !== null) {
       transaction.collectionId = text(entry.collectionId);
       if (transaction.type !== "income" || !collectionIds.has(transaction.collectionId)) {
@@ -312,7 +323,7 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
     categoryEditsEnabled: data.categoryEditsEnabled === true, titleEditsEnabled: data.titleEditsEnabled === true,
     dateEditsEnabled: data.dateEditsEnabled === true, collectionsEnabled: data.collectionsEnabled === true,
     collectionGoalsOptional: data.collectionGoalsOptional === true, collectionLifecycleEnabled: data.collectionLifecycleEnabled === true,
-    collectionMembersEnabled: data.collectionMembersEnabled === true, collections,
+    collectionMembersEnabled: data.collectionMembersEnabled === true, collections, notesEnabled: data.notesEnabled === true,
     ...(typeof data.officerPosition === "string" ? { officerPosition: data.officerPosition } : {}), wallets, transactions,
   };
 }

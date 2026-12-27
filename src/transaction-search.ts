@@ -9,6 +9,7 @@ export function matchesTransactionSearch(transaction: Transaction, rawTerm: stri
     String(history.length),
     ...history.flatMap((entry, index) => [
       entry.description,
+      entry.noteValue ?? "",
       entry.createdAt ? new Date(entry.createdAt).toLocaleString() : "",
       entry.createdByPosition ? `By ${entry.createdByPosition}` : "",
       formatHistoryAmount(entry.amount, index === 0),
@@ -18,6 +19,7 @@ export function matchesTransactionSearch(transaction: Transaction, rawTerm: stri
     transaction.date,
     formatDateLabel(transaction.date),
     transaction.description,
+    transaction.note,
     transaction.createdByPosition ? `Recorded by ${transaction.createdByPosition}` : "",
     transaction.void ? `Voided ${transaction.void.reason} ${transaction.void.createdByPosition} ${transaction.void.createdBy} ${new Date(transaction.void.createdAt).toLocaleString()}` : "",
     transaction.category?.toLocaleLowerCase() === "initial balance" ? "" : transaction.category,

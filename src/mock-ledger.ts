@@ -3,7 +3,7 @@ import type { Catalog } from "./catalog.ts";
 import { LedgerRequestError, type Ledger, type LedgerAction, type LedgerSnapshot, type ReceiptInput } from "./ledger-api.ts";
 import { EARLIEST_LEDGER_DATE, ledgerToday, monthDates, monthIndex } from "./transaction-calendar.ts";
 import type { Transaction } from "./transaction-history.ts";
-import { createInitialBalanceTransactions, createTransaction, editTransaction, editTransactionDate, editTransactionTitle, type TransactionInput } from "./transactions.ts";
+import { createInitialBalanceTransactions, createTransaction, editTransaction, editTransactionDate, editTransactionNote, editTransactionTitle, type TransactionInput } from "./transactions.ts";
 import { memberAssignmentError, membersError, membersGoal, type CollectionMember } from "./collections.ts";
 import { MAX_RECEIPT_BYTES, RECEIPT_TYPES, RECEIPT_UPLOAD_ERROR, receiptFilename, receiptType } from "./receipt-validation.ts";
 
@@ -123,7 +123,7 @@ export class MockLedger implements Ledger {
     });
     this.snapshot = {
       canWrite: true, voidEnabled: true, receiptsEnabled: true, transactionReceiptCreationEnabled: true,
-      categoryEditsEnabled: true, titleEditsEnabled: true, dateEditsEnabled: true, collectionsEnabled: true, collectionGoalsOptional: true, collectionLifecycleEnabled: true, collectionMembersEnabled: true, collections: [], officerPosition: "Mock officer", wallets: [wallet],
+      categoryEditsEnabled: true, titleEditsEnabled: true, dateEditsEnabled: true, notesEnabled: true, collectionsEnabled: true, collectionGoalsOptional: true, collectionLifecycleEnabled: true, collectionMembersEnabled: true, collections: [], officerPosition: "Mock officer", wallets: [wallet],
       transactions: [...openingTransactions([{ ...wallet, balance: 900 }], openingDate), sampleIncome],
     };
   }
@@ -324,6 +324,7 @@ export class MockLedger implements Ledger {
         amount: number(payload.amount), category: type === "transfer" ? "" :
           typeof payload.category === "string" ? payload.category : fail("The mock request contains an invalid category."),
         walletId: text(payload.walletId), toWalletId: type === "transfer" ? text(payload.toWalletId) : "",
+        note: typeof payload.note === "string" ? payload.note : "",
       };
       if (next.transactions.some((transaction) => transaction.id === input.id)) return fail("The transaction ID is already in use.");
       const result = createTransaction(next.wallets, next.transactions, input);
@@ -356,6 +357,14 @@ export class MockLedger implements Ledger {
         if (transaction.void) return fail("The transaction was not found or is voided.");
         if (transaction.date !== payload.expectedDate) return fail("The transaction changed. Refresh it before editing.");
         const result = editTransactionDate(transaction, payload.date, text(payload.reason), EARLIEST_LEDGER_DATE, monthDates(monthIndex(ledgerToday()), ledgerToday())[0]);
+        if (result.error !== undefined) return fail(result.error);
+        const history = result.transaction.editHistory;
+        history[history.length - 1] = { ...history[history.length - 1], createdBy: "mock-officer", createdByPosition: "Mock officer" };
+        next.transactions[index] = result.transaction;
+      } else if (typeof payload.note === "string") {
+        const transaction = next.transactions[index];
+        if ((transaction.note ?? "") !== payload.expectedNote) return fail("The transaction changed. Refresh it before editing.");
+        const result = editTransactionNote(transaction, payload.note, text(payload.reason));
         if (result.error !== undefined) return fail(result.error);
         const history = result.transaction.editHistory;
         history[history.length - 1] = { ...history[history.length - 1], createdBy: "mock-officer", createdByPosition: "Mock officer" };

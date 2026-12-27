@@ -10,7 +10,7 @@ import { EARLIEST_LEDGER_DATE, firstAvailableMonth, formatDateLabel, ledgerToday
 import { formatTransactionAmount, RECEIPT_LINK_ICON, renderTransactionHistory, renderTransactionVoid, type Transaction } from "./transaction-history";
 import { createPickerPopup, renderSearchPicker, renderTransactionPicker, setupSearchPicker, setupTransactionPicker } from "./transaction-picker";
 import { matchesTransactionSearch, matchingSearchMonths } from "./transaction-search";
-import { createTransaction, editTransaction, editTransactionCategory, editTransactionDate, editTransactionTitle, expenseTransactionWallets, transactionCategories, transactionWallets } from "./transactions";
+import { createTransaction, editTransaction, editTransactionCategory, editTransactionDate, editTransactionNote, editTransactionTitle, expenseTransactionWallets, transactionCategories, transactionWallets } from "./transactions";
 import { MAX_RECEIPT_BYTES, RECEIPT_TYPES, RECEIPT_UPLOAD_ERROR } from "./receipt-validation";
 import { collectionProjection, membersError, membersGoal, parseMemberNames, renderCollection, type Collection, type CollectionMember } from "./collections";
 import { TransactionReceiptCreation } from "./transaction-receipt";
@@ -71,6 +71,7 @@ export class Dashboard {
   private transactionReceiptCreationEnabled = false;
   private categoryEditsEnabled = false;
   private titleEditsEnabled = false;
+  private notesEnabled = false;
   private dateEditsEnabled = false;
   private active = false;
   private saving = false;
@@ -106,6 +107,7 @@ export class Dashboard {
     this.transactionReceiptCreationEnabled = snapshot.transactionReceiptCreationEnabled === true;
     this.categoryEditsEnabled = snapshot.categoryEditsEnabled === true;
     this.titleEditsEnabled = snapshot.titleEditsEnabled === true;
+    this.notesEnabled = snapshot.notesEnabled === true;
     this.dateEditsEnabled = snapshot.dateEditsEnabled === true;
   }
 
@@ -188,7 +190,7 @@ export class Dashboard {
         if (JSON.stringify(snapshot) === JSON.stringify({
           canWrite: this.canWrite, voidEnabled: this.voidEnabled, receiptsEnabled: this.receiptsEnabled,
           transactionReceiptCreationEnabled: this.transactionReceiptCreationEnabled, categoryEditsEnabled: this.categoryEditsEnabled,
-          titleEditsEnabled: this.titleEditsEnabled, dateEditsEnabled: this.dateEditsEnabled,
+          titleEditsEnabled: this.titleEditsEnabled, dateEditsEnabled: this.dateEditsEnabled, notesEnabled: this.notesEnabled,
           collectionsEnabled: this.collectionsEnabled, collectionGoalsOptional: this.collectionGoalsOptional,
           collectionLifecycleEnabled: this.collectionLifecycleEnabled,
           collectionMembersEnabled: this.collectionMembersEnabled, collections: this.collections,
@@ -449,6 +451,7 @@ export class Dashboard {
             ${this.dateEditsEnabled ? '<button type="button" class="edit-kind__option" id="edit-kind-date" aria-pressed="false">Date</button>' : ""}
             <button type="button" class="edit-kind__option" id="edit-kind-category" aria-pressed="false">Category</button>
             ${this.receiptsEnabled ? '<button type="button" class="edit-kind__option" id="edit-kind-receipt" aria-pressed="false">Receipt</button>' : ""}
+            ${this.notesEnabled ? '<button type="button" class="edit-kind__option" id="edit-kind-note" aria-pressed="false">Note</button>' : ""}
           </div>
           <form class="account-form" id="edit-form">
             <div class="account-form__field">
@@ -490,6 +493,19 @@ export class Dashboard {
             </div>
             <p class="account-form__error" role="alert" hidden></p>
             <button class="button button--primary" type="submit">Save title</button>
+          </form>
+          <form class="account-form" id="edit-note-form" hidden>
+            <div class="account-form__field">
+              <label for="edit-note">Note</label>
+              <textarea id="edit-note" rows="3" maxlength="500"></textarea>
+              <span class="account-form__hint">Leave blank to remove the note.</span>
+            </div>
+            <div class="account-form__field">
+              <label for="edit-note-reason">Reason</label>
+              <input id="edit-note-reason" type="text" placeholder="e.g. Added payment details" required />
+            </div>
+            <p class="account-form__error" role="alert" hidden></p>
+            <button class="button button--primary" type="submit">Save note</button>
           </form>
           <form class="account-form" id="edit-category-form" hidden>
             <div class="account-form__field">
@@ -803,6 +819,10 @@ export class Dashboard {
                 <span class="account-form__hint" id="transaction-receipt-hint">JPEG, PNG or WebP, up to 10 MB. A receipt is required.</span>
               </div>
               <p class="account-form__error" id="transaction-receipt-error" role="alert" hidden></p>
+              ${this.notesEnabled ? `<div class="account-form__field">
+                <label for="transaction-note">Note <span class="form-optional">optional</span></label>
+                <textarea id="transaction-note" rows="3" maxlength="500" placeholder="e.g. Paid in two parts"></textarea>
+              </div>` : ""}
             </div>
             <div class="transaction-form__actions">
               <button class="button transaction-form__back" id="transaction-back" type="button" hidden>Back</button>
@@ -887,6 +907,7 @@ export class Dashboard {
                                 </span>
                               </button>
                             </div>
+                            ${t.note ? `<p class="tx-item__note">${escapeHtml(t.note)}</p>` : ""}
                             ${this.receiptsEnabled && t.hasReceipt ? `
                               <div class="tx-item__actions">
                                 <button type="button" class="tx-receipt-button" data-receipt-action="view" data-transaction-id="${escapeHtml(t.id)}">${RECEIPT_LINK_ICON}<span>View receipt</span></button>
@@ -1375,6 +1396,7 @@ export class Dashboard {
     const transactionReceiptName = this.root.querySelector<HTMLElement>("#transaction-receipt-name")!;
     const transactionReceiptError = this.root.querySelector<HTMLElement>("#transaction-receipt-error")!;
     const transactionReceiptProgress = this.root.querySelector<HTMLElement>("#transaction-receipt-progress")!;
+    const transactionNote = this.root.querySelector<HTMLTextAreaElement>("#transaction-note");
     const transactionProgress = this.root.querySelector<HTMLElement>("#transaction-progress")!;
     const transactionBack = this.root.querySelector<HTMLButtonElement>("#transaction-back")!;
     const transactionSubmit = this.root.querySelector<HTMLButtonElement>("#transaction-submit")!;
@@ -1540,6 +1562,7 @@ export class Dashboard {
         return;
       }
       transactionForm.reset();
+      if (transactionNote) transactionNote.readOnly = false;
       transactionCreation = null;
       selectedTransactionReceipt = null;
       transactionReceiptName.textContent = "No file selected";
@@ -1665,6 +1688,7 @@ export class Dashboard {
           category: transactionCategory.value,
           walletId: transactionWallet.value(),
           toWalletId: transactionDestination.value(),
+          note: transactionNote?.value.trim() ?? "",
         };
         const result = createTransaction(this.wallets, this.transactions, input);
         if (result.error !== undefined) {
@@ -1682,8 +1706,8 @@ export class Dashboard {
           return;
         }
         // Use the category as stored (matching existing capitalisation), not the raw text.
-        const { id: _id, ...rawPayload } = input;
-        const payload = { ...rawPayload, category: result.transaction.category ?? "" };
+        const { id: _id, note, ...rawPayload } = input;
+        const payload = { ...rawPayload, category: result.transaction.category ?? "", ...(note ? { note } : {}) };
         const collectionId = transactionType === "income" ? transactionCollection?.value() : "";
         const payer = memberField && !memberField.hidden ? transactionMember!.value() : "";
         const link = { collectionId, ...(payer ? { memberId: payer === SPONSOR ? "" : payer } : {}) };
@@ -1701,6 +1725,7 @@ export class Dashboard {
       this.saving = true;
       this.sync?.request();
       transactionReceiptField.inert = true;
+      if (transactionNote) transactionNote.readOnly = true;
       transactionBack.disabled = true;
       const close = transactionModal.querySelector<HTMLButtonElement>(".edit-modal__close")!;
       close.disabled = true;
@@ -1727,6 +1752,7 @@ export class Dashboard {
             transactionCreation = null;
             transactionBack.disabled = false;
             transactionReceiptField.inert = false;
+            if (transactionNote) transactionNote.readOnly = false;
           } else if (knownFailure && creation.transactionCreated) {
             transactionReceiptField.inert = false;
           }
@@ -2550,6 +2576,11 @@ const toggleType = (filter: string): void => {
     const receiptProgress = receiptForm.querySelector<HTMLElement>(".receipt-upload-progress")!;
     const receiptFields = receiptForm.querySelectorAll<HTMLElement>(".account-form__field");
     const editKindTitle = this.root.querySelector<HTMLButtonElement>("#edit-kind-title");
+    const editKindNote = this.root.querySelector<HTMLButtonElement>("#edit-kind-note");
+    const editNoteForm = this.root.querySelector<HTMLFormElement>("#edit-note-form")!;
+    const editNote = this.root.querySelector<HTMLTextAreaElement>("#edit-note")!;
+    const editNoteReason = this.root.querySelector<HTMLInputElement>("#edit-note-reason")!;
+    const editNoteError = editNoteForm.querySelector<HTMLElement>(".account-form__error")!;
     const editKindDate = this.root.querySelector<HTMLButtonElement>("#edit-kind-date");
     const editDateForm = this.root.querySelector<HTMLFormElement>("#edit-date-form")!;
     const editDate = this.root.querySelector<HTMLInputElement>("#edit-date")!;
@@ -2590,7 +2621,9 @@ const toggleType = (filter: string): void => {
       editKind.style.setProperty("--edit-index", String(index));
       return options.length;
     };
-    const selectEditKind = (kind: "amount" | "title" | "date" | "category" | "receipt"): void => {
+    const selectEditKind = (kind: "amount" | "title" | "date" | "category" | "receipt" | "note"): void => {
+      editNoteForm.hidden = kind !== "note";
+      editKindNote?.setAttribute("aria-pressed", String(kind === "note"));
       editForm.hidden = kind !== "amount";
       editTitleForm.hidden = kind !== "title";
       editDateForm.hidden = kind !== "date";
@@ -2605,6 +2638,7 @@ const toggleType = (filter: string): void => {
     };
     editKindAmount?.addEventListener("click", () => selectEditKind("amount"));
     editKindTitle?.addEventListener("click", () => selectEditKind("title"));
+    editKindNote?.addEventListener("click", () => selectEditKind("note"));
     editKindDate?.addEventListener("click", () => selectEditKind("date"));
     editKindCategory.addEventListener("click", () => selectEditKind("category"));
     editKindReceipt?.addEventListener("click", () => selectEditKind("receipt"));
@@ -2789,6 +2823,31 @@ const toggleType = (filter: string): void => {
       this.renderDashboard(transaction.date);
       showToast("Title updated.", "info");
     });
+    editNoteForm.addEventListener("input", () => { editNoteError.hidden = true; });
+    editNoteForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const transaction = this.transactions.find((item) => item.id === editingTransactionId);
+      if (!transaction) {
+        editNoteError.textContent = "The transaction could not be found.";
+        editNoteError.hidden = false;
+        return;
+      }
+      const result = editTransactionNote(transaction, editNote.value, editNoteReason.value);
+      if (result.error !== undefined) {
+        editNoteError.textContent = result.error;
+        editNoteError.hidden = false;
+        return;
+      }
+      if (!await this.save("edit_transaction", {
+        transactionId: transaction.id, note: editNote.value.trim(), expectedNote: transaction.note ?? "",
+        reason: editNoteReason.value,
+      }, editNoteForm, editModal)) return;
+      editModal.close();
+      this.cleanupDashboard?.();
+      this.cleanupDashboard = null;
+      this.renderDashboard(transaction.date);
+      showToast("Note updated.", "info");
+    });
     const openEditModal = (card: HTMLElement): void => {
       const transaction = this.transactions.find((item) => item.id === card.dataset.transactionId);
       if (!transaction || transaction.void) {
@@ -2804,6 +2863,9 @@ const toggleType = (filter: string): void => {
       editCategory.value = transaction.category ?? "";
       editTitleForm.reset();
       editTitle.value = transaction.description;
+      editNoteForm.reset();
+      editNote.value = transaction.note ?? "";
+      editNoteError.hidden = true;
       editDateForm.reset();
       editDate.value = transaction.date;
       editDateError.hidden = true;
