@@ -923,6 +923,7 @@ input:disabled {
 }
 
 .dashboard--readonly .fab-menu,
+.dashboard--readonly .repeat-fab,
 .dashboard--readonly .account-card__menu-toggle,
 .dashboard--readonly .tx-item__swipe-action,
 .dashboard--readonly .tx-item__drag-hint {
@@ -934,7 +935,7 @@ input:disabled {
 }
 
 /* Offline: edit controls stay in place but look locked. */
-.is-offline :is(.fab, .account-card__menu-toggle, .tx-date-add, #collection-add, .tx-item__swipe-action, dialog button[type="submit"]) {
+.is-offline :is(.fab, .repeat-fab, .account-card__menu-toggle, .tx-date-add, #collection-add, .tx-item__swipe-action, dialog button[type="submit"]) {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -3040,6 +3041,36 @@ input:disabled {
   background: var(--color-surface-muted);
 }
 
+.transaction-summary {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0 0 1rem;
+  padding: 0.85rem 1rem;
+  border-radius: 0.9rem;
+  background: var(--color-surface-muted);
+}
+
+.transaction-summary[hidden] {
+  display: none;
+}
+
+.transaction-summary > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.transaction-summary dt {
+  color: var(--color-muted);
+}
+
+.transaction-summary dd {
+  min-width: 0;
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
 .amount-fill {
   display: flex;
   flex-wrap: wrap;
@@ -3383,6 +3414,54 @@ input:disabled {
   gap: 0.75rem;
 }
 
+/* Repeats the last recorded transaction: a second round button on the left, with its label. */
+.repeat-fab {
+  position: fixed;
+  z-index: 49; /* under the actions menu's backdrop */
+  bottom: 1rem;
+  left: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.repeat-fab__icon {
+  display: grid;
+  width: 3.5rem;
+  height: 3.5rem;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-red);
+  color: var(--color-white);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.16);
+}
+
+.repeat-fab__icon svg {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+
+.repeat-fab__label {
+  padding: 0.45rem 0.85rem;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.12);
+  font-family: var(--font-label);
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+
+.repeat-fab:focus-visible .repeat-fab__icon {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+}
+
 .fab-backdrop {
   position: fixed;
   inset: 0;
@@ -3668,6 +3747,16 @@ input:disabled {
     bottom: 0.75rem;
   }
 
+  .repeat-fab {
+    bottom: 0.75rem;
+    left: 0.75rem;
+  }
+
+  .repeat-fab__icon {
+    width: 3rem;
+    height: 3rem;
+  }
+
   .fab {
     width: 3rem;
     height: 3rem;
@@ -3879,12 +3968,14 @@ body.site-animate .dashboard > .transactions {
   transform: none;
 }
 
-.dashboard > .fab-menu {
+.dashboard > .fab-menu,
+.dashboard > .repeat-fab {
   opacity: 0;
   transition: opacity 850ms ease 500ms;
 }
 
-body.site-animate .dashboard > .fab-menu {
+body.site-animate .dashboard > .fab-menu,
+body.site-animate .dashboard > .repeat-fab {
   opacity: 1;
 }
 
@@ -3943,7 +4034,8 @@ body.site-animate .dashboard > .top-nav { transition-delay: 0ms; }
 body.site-animate .dashboard > .grand-total-card { transition-delay: 250ms; }
 body.site-animate .dashboard > .accounts { transition-delay: 500ms; }
 body.site-animate .dashboard > .transactions { transition-delay: 750ms; }
-body.site-animate .dashboard > .fab-menu { transition-delay: 1000ms; }
+body.site-animate .dashboard > .fab-menu,
+body.site-animate .dashboard > .repeat-fab { transition-delay: 1000ms; }
 
 @media (prefers-reduced-motion: reduce) {
   body.site-animate * { transition-delay: 0ms !important; }

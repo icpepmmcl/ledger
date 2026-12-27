@@ -46,7 +46,7 @@ const REFRESH_ERROR = "Could not refresh the ledger. Retrying automatically.";
 const OFFLINE_LOCKED = "You are offline. Editing is locked until you reconnect.";
 const OFFLINE_VIEW = "You are offline. The ledger may be out of date.";
 // Controls that open a change. Every change is then saved by a form in a dialog.
-const EDIT_OPENERS = ".fab, .account-card__menu-toggle, .tx-date-add, #collection-add, .tx-item__swipe-action";
+const EDIT_OPENERS = ".fab, .repeat-fab, .account-card__menu-toggle, .tx-date-add, #collection-add, .tx-item__swipe-action";
 // Picker value for sponsor income; member IDs are UUIDs, and requests send an empty ID instead.
 const SPONSOR = "sponsor";
 type SearchPicker = ReturnType<typeof setupSearchPicker>;
@@ -311,6 +311,12 @@ export class Dashboard {
     };
   }
 
+  // The newest recorded entry that still stands; opening balances are not something to repeat.
+  private lastRecorded(): Transaction | undefined {
+    return [...this.transactions].reverse().find((entry) =>
+      !entry.void && entry.category?.toLocaleLowerCase() !== "initial balance");
+  }
+
   private renderDashboard(initialDate?: string, viewState?: DashboardViewState): void {
     const grandTotal = this.wallets.reduce((sum, w) => sum + w.balance, 0);
     const hasProjection = this.collectionsEnabled && this.collections.some((collection) => !collection.archived && collection.target !== null);
@@ -488,6 +494,10 @@ export class Dashboard {
           </nav>
         </section>
 
+        ${this.canWrite && this.lastRecorded() ? `<button class="repeat-fab" type="button" id="repeat-last">
+          <span class="repeat-fab__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></span>
+          <span class="repeat-fab__label">Repeat last action</span>
+        </button>` : ""}
         <div class="fab-menu" id="fab-menu">
           <div class="fab-backdrop" id="fab-backdrop"></div>
           <button
@@ -626,6 +636,9 @@ export class Dashboard {
           <div class="transaction-actions">
             <button class="transaction-actions__option" type="button" id="action-edit">
               <span><strong>Edit transaction</strong><small>${this.categoryEditsEnabled ? `Edit the amount${this.titleEditsEnabled ? ", title" : ""} or category${this.receiptsEnabled ? ", or manage a receipt" : ""}` : this.receiptsEnabled ? "Correct the amount or manage a receipt" : "Correct the amount and add a reason"}</small></span><span aria-hidden="true">›</span>
+            </button>
+            <button class="transaction-actions__option" type="button" id="action-repeat">
+              <span><strong>Record again</strong><small>Same title and amount, with a new receipt</small></span><span aria-hidden="true">›</span>
             </button>
             ${this.collectionsEnabled ? `<button class="transaction-actions__option" type="button" id="action-collection" hidden>
               <span><strong>Add to collection</strong><small>Link this income to a collection</small></span><span aria-hidden="true">›</span>
@@ -881,6 +894,7 @@ export class Dashboard {
             </div>
             <div class="transaction-form__step" id="transaction-receipt" hidden>
               <h3 id="transaction-receipt-heading" tabindex="-1">Add receipt</h3>
+              <dl class="transaction-summary" id="transaction-summary" aria-label="Check before saving" hidden></dl>
               <div class="account-form__field" id="transaction-receipt-field">
                 <span class="receipt-file-label">Receipt file</span>
                 <input id="transaction-receipt-file" class="receipt-file-input" type="file"
@@ -1638,11 +1652,33 @@ export class Dashboard {
       transactionAmount.dispatchEvent(new Event("input", { bubbles: true }));
     }));
     transactionAmount.addEventListener("input", syncAmountFill);
+    // A repeated transaction is mostly filled in already, so it is all shown once more before saving.
+    let repeating = false;
+    const showSummary = (): void => {
+      const summary = this.root.querySelector<HTMLElement>("#transaction-summary")!;
+      summary.hidden = !repeating;
+      const walletName = (id: string): string => this.wallets.find((wallet) => wallet.id === id)?.name ?? "";
+      const collection = this.collections.find((entry) => entry.id === transactionCollection?.value());
+      const person = memberField && !memberField.hidden ? transactionMember!.text() : "";
+      const rows: [string, string][] = [
+        ["Title", transactionTitle.value.trim()],
+        ["Amount", `₱${transactionAmount.valueAsNumber.toLocaleString()}`],
+        ["Date", formatDateLabel(transactionDate.value)],
+        ["Category", transactionType === "transfer" ? "" : transactionCategory.value.trim()],
+        [transactionType === "income" ? "To wallet" : "From wallet", walletName(transactionWallet.value())],
+        ["To wallet", transactionType === "transfer" ? walletName(transactionDestination.value()) : ""],
+        ["Collection", transactionType === "transfer" ? "" : collection?.title ?? ""],
+        [transactionType === "expense" ? "Returned to" : "Person", person],
+      ];
+      summary.innerHTML = rows.filter(([, value]) => value)
+        .map(([label, value]) => `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`).join("");
+    };
     const setTransactionStep = (step: 1 | 2 | 3, focus = true): void => {
       transactionStep = step;
       transactionDetails.hidden = step !== 1;
       transactionWalletsStep.hidden = step !== 2;
       transactionReceiptStep.hidden = step !== 3;
+      if (step === 3) showSummary();
       transactionBack.hidden = step === 1;
       transactionSubmit.textContent = step === 3 ? "Create transaction" : "Next";
       transactionProgress.setAttribute("aria-valuenow", String(step - 1));
@@ -1680,6 +1716,7 @@ export class Dashboard {
         return;
       }
       transactionForm.reset();
+      repeating = false;
       if (transactionNote) transactionNote.readOnly = false;
       transactionCreation = null;
       selectedTransactionReceipt = null;
@@ -1702,6 +1739,34 @@ export class Dashboard {
       transactionModal.showModal();
       if (!window.matchMedia("(pointer: coarse)").matches) transactionTitle.focus();
     };
+    // Copies an earlier transaction, date included, into a new form. The person, note and receipt start empty.
+    const repeatTransaction = (source: Transaction): void => {
+      openTransaction(source.type, source.date);
+      if (!transactionModal.open) return;
+      repeating = true;
+      transactionTitle.value = source.description;
+      transactionAmount.value = String(source.amount);
+      transactionCategory.value = source.category && source.category.toLocaleLowerCase() !== "initial balance" ? source.category : "";
+      // A wallet or collection that can no longer be used is left for the officer to choose.
+      const usable = new Set(transactionWallets(this.wallets).map((wallet) => wallet.id));
+      const from = (source.type === "transfer" ? source.fromWalletId : source.walletId) ?? "";
+      transactionWallet.setValue(usable.has(from) ? from : "");
+      const to = source.toWalletId ?? "";
+      transactionDestination.setValue(source.type === "transfer" && usable.has(to) ? to : "");
+      const collection = this.collections.find((entry) => entry.id === source.collectionId && !entry.archived);
+      if (collection && (source.type === "income" || this.collectionExpensesEnabled)) {
+        transactionCollection?.setValue(collection.id);
+      }
+      syncMemberField();
+      syncTransferWallets();
+      // Straight to the receipt, unless something still has to be chosen.
+      const incomplete = !transactionTitle.value.trim() || memberMissing() ||
+        (transactionType !== "transfer" && !this.categoryEditsEnabled && !transactionCategory.value.trim());
+      if (incomplete) transactionMember?.focus();
+      else setTransactionStep(walletsChosen() ? 3 : 2);
+    };
+    const walletsChosen = (): boolean => Boolean(transactionWallet.value() &&
+      (transactionType !== "transfer" || transactionDestination.value()));
     transactionBack.addEventListener("click", () => setTransactionStep(transactionStep === 3 ? 2 : 1));
     const allowTransactionClose = (): boolean => !this.saving && (!transactionCreation ||
       window.confirm("The transaction may already be saved without its receipt. Close and inspect the ledger before creating it again?"));
@@ -1781,7 +1846,7 @@ export class Dashboard {
       event.preventDefault();
       if (this.saving) return;
       if (transactionStep === 1) {
-        if (validateTransactionDetails()) setTransactionStep(2);
+        if (validateTransactionDetails()) setTransactionStep(repeating && walletsChosen() ? 3 : 2);
         return;
       }
       if (!transactionCreation) {
@@ -3060,6 +3125,15 @@ const toggleType = (filter: string): void => {
     this.root.querySelector<HTMLButtonElement>("#action-edit")!.addEventListener("click", () => {
       actionsModal.close();
       if (actionCard) openEditModal(actionCard);
+    });
+    this.root.querySelector<HTMLButtonElement>("#repeat-last")?.addEventListener("click", () => {
+      const source = this.lastRecorded();
+      if (source) repeatTransaction(source);
+    });
+    this.root.querySelector<HTMLButtonElement>("#action-repeat")!.addEventListener("click", () => {
+      const source = this.transactions.find((entry) => entry.id === actionCard?.dataset.transactionId);
+      actionsModal.close();
+      if (source) repeatTransaction(source);
     });
     this.root.querySelector<HTMLButtonElement>("#action-void")!.addEventListener("click", () => {
       actionsModal.close();
