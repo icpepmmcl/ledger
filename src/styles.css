@@ -947,6 +947,7 @@ input:disabled {
 }
 
 .tx-receipt-button {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
@@ -4676,11 +4677,12 @@ body.site-animate .account-card {
   padding-top: 0;
 }
 
-/* The same space above, beside and under the card. */
+/* The same space above and beside the card. */
 .public-ledger .signin-gate {
   align-items: stretch;
   /* 0.375rem is the line spacing above the footer's letters. */
-  padding: var(--card-gap) var(--card-gap) calc(var(--card-gap) - 0.375rem);
+  /* More room under the card, so it stands clear of the footer. */
+  padding: var(--card-gap) var(--card-gap) 2rem;
 }
 
 /* Above the footer's fade, which would otherwise shade the bottom of the card. */
@@ -5011,4 +5013,57 @@ small,
 .public-row__code {
   text-transform: uppercase;
   letter-spacing: 0.03em;
+}
+
+/* ===== Narrow phones ===== */
+@media (max-width: 30rem) {
+  /* The full pill would cover the header icons, so only its button stays. */
+  .public-card .signin-gate__question {
+    display: none;
+  }
+
+  .public-card .signin-gate__officer {
+    padding-left: 0.3rem;
+  }
+
+  /* All four type filters on one line. */
+  .public-filters .filter-chip {
+    padding-inline: 0.6rem;
+  }
+
+  /* The wallet wraps sooner, leaving room for who recorded it. */
+  .tx-item__details {
+    max-width: 44%;
+  }
+
+  /* A long recorder name wraps instead of running into the amount. */
+  .tx-item__copy-id {
+    flex: 0 1 auto;
+    min-width: 0;
+    height: auto;
+    min-height: 1.5rem;
+  }
+
+  .tx-item__copy-id svg {
+    flex: none;
+  }
+
+  .tx-item__copy-id-text {
+    min-width: 0;
+    white-space: normal;
+  }
+}
+
+/* The camera button is for phones and tablets; a computer would only open the file picker again. */
+.account-form .receipt-camera {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .account-form .receipt-camera {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    border: 1px solid var(--color-border-control);
+  }
 }

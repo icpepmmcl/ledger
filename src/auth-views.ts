@@ -19,7 +19,7 @@ export function renderSignInGate(
       <main class="signin-gate">
         <div class="signin-gate__content public-card">
           <video class="public-banner" src="${GRADIENT_URL}" aria-hidden="true" autoplay muted loop playsinline></video>
-          <p class="signin-gate__officer">Are you an officer? <button class="signin-gate__link" type="button" id="signin-btn" ${onSignIn ? "" : "disabled"}>Sign in</button></p>
+          <p class="signin-gate__officer"><span class="signin-gate__question">Are you an officer?</span> <button class="signin-gate__link" type="button" id="signin-btn" ${onSignIn ? "" : "disabled"}>Sign in</button></p>
         </div>
       </main>
       ${renderSiteFooter()}

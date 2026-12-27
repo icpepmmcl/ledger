@@ -574,6 +574,8 @@ export class Dashboard {
                 <span>Drag and drop a receipt, or <strong>browse files</strong></span>
                 <small id="receipt-file-name" aria-live="polite">No file selected</small>
               </label>
+              <input id="receipt-camera" class="receipt-file-input" type="file" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true" />
+              <label class="button receipt-camera" for="receipt-camera">Take a photo</label>
               <span class="account-form__hint" id="receipt-file-hint">JPEG, PNG or WebP, up to 10 MB.</span>
             </div>
             <div class="account-form__field" id="receipt-reason-field" hidden>
@@ -855,6 +857,8 @@ export class Dashboard {
                   <span>Drag and drop a receipt, or <strong>browse files</strong></span>
                   <small id="transaction-receipt-name" aria-live="polite">No file selected</small>
                 </label>
+                <input id="transaction-receipt-camera" class="receipt-file-input" type="file" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true" />
+                <label class="button receipt-camera" for="transaction-receipt-camera">Take a photo</label>
                 <span class="account-form__hint" id="transaction-receipt-hint">JPEG, PNG or WebP, up to 10 MB. A receipt is required.</span>
               </div>
               <p class="account-form__error" id="transaction-receipt-error" role="alert" hidden></p>
@@ -1670,6 +1674,11 @@ export class Dashboard {
     };
     transactionReceiptFile.addEventListener("change", () =>
       selectTransactionReceipt(transactionReceiptFile.files?.[0] ?? null));
+    const transactionReceiptCamera = this.root.querySelector<HTMLInputElement>("#transaction-receipt-camera")!;
+    transactionReceiptCamera.addEventListener("change", () => {
+      selectTransactionReceipt(transactionReceiptCamera.files?.[0] ?? null);
+      transactionReceiptCamera.value = "";
+    });
     transactionReceiptDropzone.addEventListener("dragover", (event) => {
       if (!event.dataTransfer?.types.includes("Files")) return;
       event.preventDefault();
@@ -2697,6 +2706,11 @@ const toggleType = (filter: string): void => {
       receiptFileName.textContent = file.name;
     };
     receiptFile.addEventListener("change", () => selectReceiptFile(receiptFile.files?.[0] ?? null));
+    const receiptCamera = this.root.querySelector<HTMLInputElement>("#receipt-camera")!;
+    receiptCamera.addEventListener("change", () => {
+      selectReceiptFile(receiptCamera.files?.[0] ?? null);
+      receiptCamera.value = "";
+    });
     receiptDropzone.addEventListener("dragover", (event) => {
       if (!event.dataTransfer?.types.includes("Files")) return;
       event.preventDefault();

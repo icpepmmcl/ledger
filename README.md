@@ -7,7 +7,7 @@ A financial ledger for ICpEP-MMCL officers, built with TypeScript, Vite, and Sup
 - Record income, expenses, and transfers across position accounts and wallets.
 - View transaction history, search and filter records, and copy a transaction ID.
 - Correct amounts or void mistakes with a reason and an audit trail.
-- Upload and view Google Drive receipts; replacements retain the previous version.
+- Upload and view Google Drive receipts; replacements retain the previous version. Phones and tablets can also take the receipt photo with the camera.
 - Add an optional note (up to 500 characters) when recording a transaction, and edit it later with a reason; changes appear in history.
 - Group income in collections, track progress toward goals (overall and per person), and preview the potential grand total.
 - Keep open dashboards updated through Supabase Realtime.
