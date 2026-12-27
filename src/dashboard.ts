@@ -15,6 +15,9 @@ import { createTransaction, editTransaction, editTransactionCategory, editTransa
 import { MAX_RECEIPT_BYTES, RECEIPT_TYPES, RECEIPT_UPLOAD_ERROR } from "./receipt-validation";
 import { collectionProjection, findMember, isOpenCollection, membersError, membersGoal, parseMemberNames, renderCollection, type Collection, type CollectionMember } from "./collections";
 import { TransactionReceiptCreation } from "./transaction-receipt";
+import { explainBalanceError } from "./wallet-history";
+import { renderRecordsButton, renderRecordsModal, setupRecords } from "./records";
+import { renderPasswordModal, setupPasswordModal, type ChangePassword } from "./change-password";
 import { groupByCollection, groupCountLabel, groupSummary, isGroupRun } from "./transaction-groups";
 
 // The label sits in its own span so the icon and the visually hidden text can change separately.
@@ -116,6 +119,7 @@ export class Dashboard {
     private readonly catalog: Catalog,
     private readonly ledger: Ledger,
     snapshot: LedgerSnapshot,
+    private readonly changePassword: ChangePassword,
     private readonly mockMode = false,
   ) {
     this.setSnapshot(snapshot);
@@ -175,7 +179,7 @@ export class Dashboard {
       if (!(error instanceof LedgerRequestError)) console.error("Could not confirm the ledger change.", error);
       if (this.active && modal.isConnected) {
         showToast(error instanceof LedgerRequestError
-          ? error.message
+          ? explainBalanceError(error.message, this.wallets, this.transactions, action, payload)
           : "Could not confirm the change. Retry without changing the form.", "error", modal);
       }
       return false;
@@ -351,7 +355,7 @@ export class Dashboard {
         <nav class="top-nav">
           <img class="top-nav__logo" src="${asset("assets/logo_cut_red.png")}" alt="ICpEP-MMCL" />
           ${renderSocialLinks("top-nav__social")}
-          <span class="top-nav__identity">${this.officerPosition ? `Logged in as ${escapeHtml(this.officerPosition)}` : "Logged in as officer"}</span>
+          <span class="top-nav__identity">${this.officerPosition ? `Logged in as ${escapeHtml(this.officerPosition)}` : "Logged in as officer"} · <button class="top-nav__password" type="button" id="password-open">Change password</button></span>
           <button class="button button--primary" type="button" id="logout-btn">Log out</button>
         </nav>
         <div class="grand-total-card">
@@ -477,6 +481,7 @@ export class Dashboard {
                 <svg class="tx-collapse-toggle__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6 5 5 5-5"/><path d="m7 13 5 5 5-5"/></svg>
                 <span class="tx-collapse-toggle__label">Collapse all</span>
               </button>
+              ${renderRecordsButton()}
             </div>
           </div>
           <div class="transactions__list" id="tx-list" data-density="compact">
@@ -737,6 +742,8 @@ export class Dashboard {
             </div>
           </div>
         </dialog>
+        ${renderRecordsModal()}
+        ${renderPasswordModal()}
         <dialog class="edit-modal" id="void-modal" aria-labelledby="void-modal-title">
           <div class="edit-modal__header">
             <h2 id="void-modal-title">Void transaction</h2>
@@ -1963,7 +1970,9 @@ export class Dashboard {
           } else if (knownFailure && creation.transactionCreated) {
             transactionReceiptField.inert = false;
           }
-          const detail = error instanceof LedgerRequestError ? error.message : "The outcome could not be confirmed.";
+          const detail = error instanceof LedgerRequestError
+            ? explainBalanceError(error.message, this.wallets, this.transactions, creation.action, creation.payload)
+            : "The outcome could not be confirmed.";
           showToast(creation.transactionCreated
             ? `Transaction saved; receipt not confirmed. ${detail} Retry the receipt.`
             : `${detail} Retry without changing the form if the outcome is uncertain.`, "error", transactionModal);
@@ -2000,6 +2009,10 @@ export class Dashboard {
         }
       });
     });
+
+    setupRecords(this.root, () => ({ wallets: this.wallets, transactions: this.transactions, collections: this.collections }),
+      () => monthDates(monthIndex(ledgerToday()), ledgerToday())[0]);
+    setupPasswordModal(this.root, this.changePassword, (message) => showToast(message, "info"));
 
     const logoutBtn = this.root.querySelector<HTMLButtonElement>("#logout-btn");
     logoutBtn?.addEventListener("click", async () => {

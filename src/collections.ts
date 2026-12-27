@@ -232,12 +232,12 @@ export function renderCollection(collection: Collection, transactions: readonly 
         <h3>${escapeHtml(collection.title)}</h3>
       </div>
       ${renderFigures(total, spent)}
-      ${collection.target !== null && remaining !== null && progress !== null ? `<div class="collection-card__progress" role="progressbar" aria-label="Collection progress"
+      <div class="collection-card__target">${collection.target !== null && remaining !== null && progress !== null ? `<div class="collection-card__progress" role="progressbar" aria-label="Collection progress"
         aria-valuemin="0" aria-valuemax="${collection.target}" aria-valuenow="${Math.min(counted, collection.target)}">
         <span style="width: ${progress}%"></span>
       </div>
-      <p class="collection-card__remaining">${overage > 0 ? `₱${overage.toLocaleString()} above goal` : `₱${remaining.toLocaleString()} needed`} · Goal ₱${collection.target.toLocaleString()}</p>` : ""}
-      ${renderMembers(collection, transactions)}
+      <p class="collection-card__remaining">${overage > 0 ? `₱${overage.toLocaleString()} above goal` : `₱${remaining.toLocaleString()} needed`} · Goal ₱${collection.target.toLocaleString()}</p>` : ""}</div>
+      <div class="collection-card__lists">${renderMembers(collection, transactions)}
       <details class="collection-card__details">
         <summary><span>Transactions</span><span class="collection-card__count">${entries.length}</span>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
@@ -253,6 +253,6 @@ export function renderCollection(collection: Collection, transactions: readonly 
         <ul class="collection-card__entries collection-card__entries--history">
           ${collection.editHistory.map((edit) => `<li><span><strong>${escapeHtml(edit.description)}</strong><small>${escapeHtml(edit.createdByPosition)} · ${escapeHtml(new Date(edit.createdAt).toLocaleString())}</small></span></li>`).join("") || "<li>No edits yet.</li>"}
         </ul>
-      </details>
+      </details></div>
     </article>`;
 }

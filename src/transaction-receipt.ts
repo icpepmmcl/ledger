@@ -6,8 +6,8 @@ export class TransactionReceiptCreation {
   private receiptRequestId = crypto.randomUUID();
   private created = false;
   private readonly ledger: Ledger;
-  private readonly action: "create_transaction" | "create_collected_income";
-  private readonly payload: Record<string, unknown>;
+  readonly action: "create_transaction" | "create_collected_income";
+  readonly payload: Record<string, unknown>;
   private file: File;
 
   constructor(

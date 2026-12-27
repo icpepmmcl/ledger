@@ -2,6 +2,8 @@
 
 A financial ledger for ICpEP-MMCL officers, built with TypeScript, Vite, and Supabase. It tracks accounts, wallet balances, transactions, and receipts.
 
+**Taking over the ledger?** Start with the [handover guide](HANDOVER.md). It needs no coding knowledge.
+
 ## Features
 
 - Record income, expenses, and transfers across position accounts and wallets.
@@ -12,8 +14,35 @@ A financial ledger for ICpEP-MMCL officers, built with TypeScript, Vite, and Sup
 - Group income in collections, track progress toward goals (overall and per person), and preview the potential grand total.
 - Keep open dashboards updated through Supabase Realtime.
 - Lock editing while the device is offline, and refresh when the connection returns.
+- Download the records as a spreadsheet, or print a financial report for any period.
+- Let officers change their own password.
 
-All signed-in officers can view the detailed ledger and receipts. Only authorized editors can make changes. Visitors who are not signed in see a view-only ledger: the grand total, wallet balances, collections and transactions, without member names, officer positions or receipts. It reads from the `public_ledger()` database function, which must exist in Supabase. Reports are planned, not yet available.
+All signed-in officers can view the detailed ledger and receipts. Only authorized editors can make changes. Visitors who are not signed in see a view-only ledger: the grand total, wallet balances, collections and transactions, without member names, officer positions or receipts. It reads from the `public_ledger()` database function, which must exist in Supabase.
+
+## Development
+
+### Phase 1: Core ledger (December 19-24, 2026)
+
+Moved the records into one shared, permanent ledger.
+
+- Officer sign-in with usernames, and automatic deployment to GitHub Pages.
+- Dashboard with position accounts, wallets, balances and transaction history.
+- Income, expenses and transfers, stored in Supabase and updated live on every open device.
+- Amount edits and voids, each with a reason and a permanent history.
+- Receipts stored in the organization's Google Drive, with earlier versions kept.
+- Collections with goals and a projected total.
+- A mock ledger for trying changes without touching real records.
+
+### Phase 2: Daily use and handover (December 25-27, 2026)
+
+Made the ledger faster to use, open to members, and easier to pass on.
+
+- **Collections:** per-person tracking, sponsors, open amounts, archiving, linked expenses, money returned, and collected, spent and net totals.
+- **Corrections:** title, date, category and note edits, all kept in history. A refused change names the wallet and date that would run short.
+- **Receipts:** required for new transactions, camera upload on phones, and a preview with details, previous and next, and rotate.
+- **Everyday use:** compact rows, repeat last action, full-balance transfers, a better phone layout, and an offline lock.
+- **Transparency:** a public view-only page without names or receipts.
+- **Handover:** spreadsheet download, printable report, password changes in the app, a job that keeps the database awake, a handover guide, and a copy of the backend in this repository.
 
 ## Getting started
 
@@ -46,8 +75,11 @@ Mock testing does not verify the real database, permissions, Drive integration, 
 - Leave the amounts empty to only record what each person pays. The card lists what was paid, puts equal amounts on one row (with or without names), and shows no "paid of" figures. When recording or linking a payment, the person is optional and can be a new name, which joins the collection. In one collection, either everyone has an amount or nobody does.
 - Expenses can be linked to any collection, when recording them or from the transaction actions. The card and the public page show **Collected**, **Spent** and **Net** (collected less spent). Linking does not change wallet balances or the collected total. An expense can also name a person, as **Returned to**, for money given back to someone who paid too much: it comes off what that person paid and off the goal. Expenses without a name leave both alone.
 - Archive a collection explicitly from its menu; it shows **Complete** if its goal was reached and **Archived** otherwise. Archived collections remain visible with their history, cannot receive new links until restored, and do not affect projections. A collection can be deleted only when it has no linked transactions, including voided entries; deletion hides the collection while preserving its audit history.
-- **Compact** (beside **Collapse all**, under the search) shrinks each card to a one-line row; click or tap a row to expand it, which closes the one that was open (keyboard focus also opens a row). The choice is remembered per device. Back-to-back payments to the same collection are grouped under one header showing the collection, payment count, and total.
+- Transactions show as one-line rows; click or tap a row to expand it, which closes the one that was open (keyboard focus also opens a row). Back-to-back payments to the same collection are grouped under one header showing the collection, payment count, and total.
 - Income can exceed a goal. The collection shows the excess, while the actual income remains in the ledger and balance. Use the grand-total card's controls to view the projected total when at least one active collection has a goal. It adds remaining goals to the current grand total, excludes archived collections and collections without goals, and assumes no other balance changes. It is an estimate, not a balance.
+
+- **Records**, beside **Collapse all**, covers the dates you choose. **Download** saves a CSV spreadsheet of every transaction, voided ones included and marked; it contains people's names. **Print report** shows opening and closing balances, income and expenses by category, wallets, and collections, without voided entries; choose "Save as PDF" in the print window to keep a copy. Neither one replaces a database backup.
+- **Change password**, beside your position at the top, needs the current password and signs out every other device using that login. It sends no email. A forgotten password must be reset by the Supabase administrator; see the [handover guide](HANDOVER.md).
 
 Receipts accept JPEG, PNG, or WebP files up to 10 MB. Uploads use the transaction ID as their filename, with an extension matching the file type. Replacements can share a filename; their retained versions are separate files. Files are served through the signed-in ledger, without public Drive sharing.
 
@@ -57,7 +89,7 @@ Dates use the Asia/Manila timezone. New entries are limited to August 1, 2026 th
 
 ## Production setup
 
-The database schema, Supabase functions, policies, and migrations are managed separately in Supabase; they are not included in this repository. Back up the database and test changes against a separate project before applying them to production.
+The [`supabase/`](supabase/README.md) folder holds a copy of the database structure, policies, functions, and receipt service. Supabase runs its own copy, so changing these files does not change the live backend. The copy contains no records or secrets. Back up the database and test changes against a separate project before applying them to production.
 
 ### Supabase
 
@@ -116,7 +148,7 @@ For a new officer position:
 2. In Supabase Authentication, create and confirm the position's login if it does not already exist. Copy its user ID.
 3. In `officer_position_accounts`, set the matching row's `user_id` to that Authentication user ID. This link identifies the position; ledger editing permissions remain separate in `ledger_officer_assignments` and the backend authorization rules.
 
-For handovers, keep the same login and change its password rather than deleting it. A recreated login has a new user ID and must be linked again; review its ledger editing access as well. To retire a position, mark it inactive rather than deleting it.
+For handovers, keep the same login and change its password in the app rather than deleting it. A recreated login has a new user ID and must be linked again; review its ledger editing access as well. To retire a position, mark it inactive rather than deleting it.
 
 To add or update a wallet type, edit `wallet_types` in the Table Editor. Activate it to make it available in the app.
 
@@ -134,6 +166,9 @@ To add or update a wallet type, edit `wallet_types` in the Table Editor. Activat
 - `public/` - assets, app manifest, and service worker.
 - `test/` - automated tests.
 - `.github/workflows/deploy.yml` - GitHub Pages deployment.
+- `.github/workflows/keep-alive.yml` - keeps the free Supabase project from pausing.
+- `HANDOVER.md` - guide for the next officers.
+- `supabase/` - copy of the database structure and receipt service.
 - `.env.example` - frontend configuration names.
 
 ## License

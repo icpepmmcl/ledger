@@ -32,7 +32,7 @@ async function initApp(): Promise<void> {
         const dashboard = new Dashboard(root, async () => {
           dashboard.destroy();
           await transitionWithLoader(showLogin);
-        }, mockCatalog, ledger, snapshot, true);
+        }, mockCatalog, ledger, snapshot, async () => ({ othersSignedOut: true }), true);
         await transitionWithLoader(() => dashboard.render());
       });
     };

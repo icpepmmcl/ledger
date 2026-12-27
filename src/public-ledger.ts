@@ -84,8 +84,8 @@ function renderCollectionCard({ title, total, spent, returned, target }: PublicL
       <div class="collection-card__status"><span>${target !== null && over >= 0 ? "Goal reached" : "Ongoing"}</span></div>
       <div class="collection-card__header"><h3>${escapeHtml(title)}</h3></div>
       ${renderFigures(total, spent)}
-      ${target ? `<div class="collection-card__progress" role="progressbar" aria-label="${escapeHtml(title)} progress" aria-valuemin="0" aria-valuemax="${target}" aria-valuenow="${Math.min(counted, target)}"><span style="width: ${Math.min(100, counted / target * 100)}%"></span></div>
-      <p class="collection-card__remaining">${over > 0 ? `${peso(over)} above goal` : `${peso(-over || 0)} needed`} · Goal ${peso(target)}</p>` : ""}
+      <div class="collection-card__target">${target ? `<div class="collection-card__progress" role="progressbar" aria-label="${escapeHtml(title)} progress" aria-valuemin="0" aria-valuemax="${target}" aria-valuenow="${Math.min(counted, target)}"><span style="width: ${Math.min(100, counted / target * 100)}%"></span></div>
+      <p class="collection-card__remaining">${over > 0 ? `${peso(over)} above goal` : `${peso(-over || 0)} needed`} · Goal ${peso(target)}</p>` : ""}</div>
     </article>`;
 }
 

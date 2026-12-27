@@ -1,5 +1,6 @@
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { renderLogin, renderSignInGate } from "./auth-views";
+import { changePassword } from "./change-password";
 import { loadCatalog } from "./catalog";
 import { Dashboard } from "./dashboard";
 import { LedgerRequestError, SupabaseLedger } from "./ledger-api";
@@ -89,7 +90,8 @@ export class LedgerApp {
     try {
       const [catalog, snapshot] = await Promise.all([loadCatalog(this.client), this.ledger.load()]);
       if (request !== this.catalogRequest || !this.session || this.view !== "dashboard") return;
-      this.dashboard = new Dashboard(this.root, () => this.signOut(), catalog, this.ledger, snapshot);
+      this.dashboard = new Dashboard(this.root, () => this.signOut(), catalog, this.ledger, snapshot,
+        (current, next) => changePassword(this.client.auth, this.session!.user.email!, current, next));
       this.dashboard.render();
     } catch (error) {
       if (request !== this.catalogRequest || !this.session || this.view !== "dashboard") return;
