@@ -1347,11 +1347,32 @@ input:disabled {
   margin-bottom: 1rem;
   min-width: 0;
   width: 100%;
-  padding: clamp(1rem, 3vw, 1.5rem);
+  --card-padding: clamp(1rem, 3vw, 1.5rem);
+  padding: var(--card-padding);
+  border: 1px solid transparent;
+  isolation: isolate;
+  anchor-scope: --card-lists;
+}
+
+/* Cards in a row share row heights, so the card box is as tall as the tallest one. The visible card is drawn
+   here instead, and ends below its own lists: opening one card's list leaves the others as they were.
+   Browsers without anchor positioning fill the row, as do public cards, which have no lists. */
+.collection-card::before {
+  position: absolute;
+  z-index: -1;
+  inset: -1px;
+  bottom: calc(anchor(--card-lists bottom, var(--card-padding)) - var(--card-padding) - 1px);
   border: 1px solid var(--color-line);
   border-radius: var(--radius-card);
   background: var(--color-surface);
   box-shadow: var(--shadow-card);
+  content: "";
+}
+
+.collection-card__lists {
+  align-self: start;
+  min-width: 0;
+  anchor-name: --card-lists;
 }
 
 .collection-card__header {
