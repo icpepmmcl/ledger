@@ -43,6 +43,10 @@ const MEMBER_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 
 const LIVE_ERROR = "Live updates are disconnected. The ledger may be out of date.";
 const REFRESH_ERROR = "Could not refresh the ledger. Retrying automatically.";
+const OFFLINE_LOCKED = "You are offline. Editing is locked until you reconnect.";
+const OFFLINE_VIEW = "You are offline. The ledger may be out of date.";
+// Controls that open a change. Every change is then saved by a form in a dialog.
+const EDIT_OPENERS = ".fab, .account-card__menu-toggle, .tx-date-add, #collection-add, .tx-item__swipe-action";
 // Picker value for sponsor income; member IDs are UUIDs, and requests send an empty ID instead.
 const SPONSOR = "sponsor";
 
@@ -178,12 +182,14 @@ export class Dashboard {
     this.cleanupSync = null;
     dismissToast(LIVE_ERROR);
     dismissToast(REFRESH_ERROR);
+    dismissToast(OFFLINE_LOCKED);
+    dismissToast(OFFLINE_VIEW);
   }
 
   private startSync(): void {
     const sync = new LedgerSync(
       () => this.ledger.load(),
-      () => !this.active || this.saving || Boolean(this.root.querySelector(
+      () => !this.active || !navigator.onLine || this.saving || Boolean(this.root.querySelector(
         "dialog[open], .fab-menu.is-open, #tx-date-picker:not([hidden]), .account-card__menu:not([hidden])",
       )),
       (snapshot) => {
@@ -223,7 +229,8 @@ export class Dashboard {
       },
       (error) => {
         console.error("Ledger live updates disconnected.", error);
-        showToast(LIVE_ERROR, "error");
+        // The offline notice already explains a dropped connection.
+        if (navigator.onLine) showToast(LIVE_ERROR, "error");
       },
     );
     const resume = (): void => queueMicrotask(() => sync.resume());
@@ -234,13 +241,45 @@ export class Dashboard {
     document.addEventListener("keydown", resume);
     document.addEventListener("close", resume, true);
     document.addEventListener("visibilitychange", refreshVisible);
-    window.addEventListener("online", refreshVisible);
+    const openDialog = (): HTMLDialogElement | undefined =>
+      this.root.querySelector<HTMLDialogElement>("dialog[open]") ?? undefined;
+    const offlineMessage = (): string => this.canWrite ? OFFLINE_LOCKED : OFFLINE_VIEW;
+    const goOffline = (): void => {
+      this.root.classList.add("is-offline");
+      dismissToast(LIVE_ERROR);
+      dismissToast(REFRESH_ERROR);
+      showToast(offlineMessage(), "error", openDialog());
+    };
+    const goOnline = (): void => {
+      this.root.classList.remove("is-offline");
+      dismissToast(OFFLINE_LOCKED);
+      dismissToast(OFFLINE_VIEW);
+      showToast("You are back online. Refreshing the ledger.", "info", openDialog());
+      sync.request();
+    };
+    // Captured on the root, so these run before the handlers that would open or save a change.
+    const lockEdits = (event: Event): void => {
+      if (navigator.onLine || !(event.target instanceof Element)) return;
+      if (event.type === "click" && !event.target.closest(EDIT_OPENERS)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      showToast(offlineMessage(), "error", openDialog());
+    };
+    this.root.addEventListener("click", lockEdits, true);
+    this.root.addEventListener("submit", lockEdits, true);
+    window.addEventListener("offline", goOffline);
+    window.addEventListener("online", goOnline);
+    if (!navigator.onLine) goOffline();
     this.cleanupSync = () => {
+      this.root.removeEventListener("click", lockEdits, true);
+      this.root.removeEventListener("submit", lockEdits, true);
+      window.removeEventListener("offline", goOffline);
+      window.removeEventListener("online", goOnline);
+      this.root.classList.remove("is-offline");
       document.removeEventListener("click", resume);
       document.removeEventListener("keydown", resume);
       document.removeEventListener("close", resume, true);
       document.removeEventListener("visibilitychange", refreshVisible);
-      window.removeEventListener("online", refreshVisible);
     };
   }
 

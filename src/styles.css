@@ -933,6 +933,12 @@ input:disabled {
   cursor: default;
 }
 
+/* Offline: edit controls stay in place but look locked. */
+.is-offline :is(.fab, .account-card__menu-toggle, .tx-date-add, #collection-add, .tx-item__swipe-action, dialog button[type="submit"]) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .tx-item__actions {
   display: flex;
   align-items: center;

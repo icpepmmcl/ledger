@@ -116,6 +116,9 @@ export class LedgerApp {
         error instanceof LedgerRequestError ? error.message : "Something went wrong. Please try again.";
       this.root.querySelector<HTMLButtonElement>("#catalog-retry")!.addEventListener("click", () => void this.loadDashboard());
       this.root.querySelector<HTMLButtonElement>("#catalog-logout")!.addEventListener("click", () => void this.signOut());
+      // Try again by itself once the connection returns, if this error page is still showing.
+      const retry = this.root.querySelector("#catalog-retry")!;
+      window.addEventListener("online", () => { if (retry.isConnected) void this.loadDashboard(); }, { once: true });
     }
   }
 
