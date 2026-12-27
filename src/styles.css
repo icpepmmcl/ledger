@@ -4394,11 +4394,11 @@ body.site-animate .account-card {
   font-variant-numeric: tabular-nums;
 }
 
-/* Counts and controls use the body serif. */
+/* Counts and controls are small text, so they use the label face. */
 .collection-card__count,
 .filter-chip,
 .tx-collapse-toggle {
-  font-family: var(--font-body);
+  font-family: var(--font-label);
   font-variant-numeric: tabular-nums;
 }
 
@@ -4560,7 +4560,7 @@ body.site-animate .account-card {
 }
 
 .transactions__list[data-density="compact"] .tx-group__count {
-  font-family: var(--font-body);
+  font-family: var(--font-label);
   font-size: 0.72rem;
   letter-spacing: 0.04em;
   opacity: 0.85;
@@ -4857,11 +4857,6 @@ body.site-animate .account-card {
   overflow-wrap: anywhere;
 }
 
-/* Codes mix letters and digits, so one sans face draws both. */
-.public-row__code {
-  font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif;
-}
-
 .public-row a {
   color: var(--color-red);
 }
@@ -4946,4 +4941,43 @@ html.at-top .dashboard > .top-nav {
 
 html.at-top .dashboard > .grand-total-card {
   margin-top: calc(var(--top-nav-height) + 1rem);
+}
+
+/* Small text, transaction IDs included, uses Bona. Last in the file so it wins over earlier faces. */
+small,
+.receipt-upload-progress__hint,
+.tx-item__history-category,
+.site-footer__note,
+.collection-card__status,
+.collection-card__totals strong,
+.collection-card__remaining,
+.collection-card__entries li strong,
+.catalog-state__developer summary,
+.catalog-state__developer p,
+.accounts__hint,
+.account-card__name,
+.tx-date-picker label,
+.tx-date-today,
+.tx-date-count,
+.tx-item__wallet,
+.tx-item__copy-id-text,
+.tx-item__member,
+.tx-item__history-entry,
+.tx-group__summary,
+.account-form__wallet label span,
+.manage-wallet__pill,
+.account-form__hint,
+.account-form__error,
+.form-optional,
+.mobile-login-footer,
+.public-card .signin-gate__officer,
+.public-row,
+.public-row__code {
+  font-family: var(--font-label);
+}
+
+/* Full capitals match the digits' height; Bona's lowercase is small caps, which made IDs uneven. IDs ignore case. */
+.public-row__code {
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
 }
