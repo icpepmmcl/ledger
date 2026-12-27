@@ -120,48 +120,6 @@ For handovers, keep the same login and change its password rather than deleting 
 
 To add or update a wallet type, edit `wallet_types` in the Table Editor. Activate it to make it available in the app.
 
-### Hard-delete a transaction
-
-Prefer **Void** for mistakes: it preserves the audit trail and validates historical balances. Hard deletion is an exceptional, manual operation that bypasses those protections.
-
-Before deleting, back up the database, copy the **live** transaction ID, inspect the target and current database dependencies, and test on a separate project. Deleting an opening balance can change wallet balances and invalidate later history. This example matches the inspected schema; review it against the current schema and triggers before running it in the Supabase SQL Editor.
-
-```sql
-do $$
-declare
-  target_id uuid := 'PASTE-TRANSACTION-UUID-HERE';
-begin
-  perform 1
-  from public.ledger_transactions
-  where id = target_id
-  for update;
-
-  if not found then
-    raise exception 'Transaction % not found', target_id;
-  end if;
-
-  delete from public.ledger_receipt_versions
-  where transaction_id = target_id;
-
-  delete from public.ledger_transaction_receipts
-  where transaction_id = target_id;
-
-  delete from public.ledger_transaction_edits
-  where transaction_id = target_id;
-
-  if to_regclass('public.ledger_collection_transactions') is not null then
-    execute 'delete from public.ledger_collection_transactions where transaction_id = $1' using target_id;
-  end if;
-
-  delete from public.ledger_transactions
-  where id = target_id;
-
-  raise notice 'Deleted transaction % and its receipt and edit history', target_id;
-end $$;
-```
-
-The statement rolls back if any deletion fails. It permanently removes the transaction, its collection link, and its database receipt and edit history; collection audit entries remain. **It does not delete Drive files or related `ledger_requests` idempotency records.** Inspect those separately; do not blindly delete request records or Drive files.
-
 ## Troubleshooting
 
 - **Cannot sign in:** Check the production environment variables, provisioned account, and Supabase Auth settings. Rebuild after changing environment variables.
