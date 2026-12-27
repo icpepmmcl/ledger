@@ -14,7 +14,7 @@ test("the public ledger leaves out names, positions, receipts and reasons", asyn
 test("public balances are totalled per wallet type and collection totals skip voided payments", async () => {
   const data = toPublicLedger(withPublicSamples(await new MockLedger().load()));
   assert.deepEqual(data.wallets, [{ type: "Cash", balance: 1900 }]);
-  assert.deepEqual(data.collections, [{ title: "Sample collection", total: 900, spent: 0, target: 1800 }]);
+  assert.deepEqual(data.collections, [{ title: "Sample collection", total: 900, spent: 0, returned: 0, target: 1800 }]);
 });
 
 test("wallets of the same type are combined across accounts", () => {

@@ -1,7 +1,7 @@
 // What anonymous visitors are allowed to see. There is deliberately no field for member names,
 // officer positions, receipts, void reasons or edit history.
 import { visibleAccountPositions } from "./accounts.ts";
-import { collectionSpent, collectionTotal } from "./collections.ts";
+import { collectionReturned, collectionSpent, collectionTotal } from "./collections.ts";
 import type { LedgerSnapshot } from "./ledger-api.ts";
 
 export type PublicTransaction = {
@@ -20,7 +20,7 @@ export type PublicWallet = { type: string; balance: number };
 export type PublicLedger = {
   // One total per wallet type, across every account, so nothing shows how the money is split.
   wallets: PublicWallet[];
-  collections: { title: string; total: number; spent: number; target: number | null }[];
+  collections: { title: string; total: number; spent: number; returned: number; target: number | null }[];
   transactions: PublicTransaction[];
 };
 
@@ -43,6 +43,7 @@ export function toPublicLedger(snapshot: LedgerSnapshot): PublicLedger {
       title: collection.title,
       total: collectionTotal(collection, snapshot.transactions),
       spent: collectionSpent(collection, snapshot.transactions),
+      returned: collectionReturned(collection, snapshot.transactions),
       target: collection.target,
     })),
     transactions: snapshot.transactions.map((transaction) => ({
@@ -83,6 +84,7 @@ export function parsePublicLedger(value: unknown): PublicLedger {
       total: money(collection.total),
       // Absent until the database supports linking expenses.
       spent: collection.spent === undefined ? 0 : money(collection.spent),
+      returned: collection.returned === undefined ? 0 : money(collection.returned),
       target: collection.target === null ? null : money(collection.target),
     })),
     transactions: list(data.transactions).map(record).map((transaction) => {

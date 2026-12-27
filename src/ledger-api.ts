@@ -19,6 +19,7 @@ export type LedgerSnapshot = {
   collectionMembersEnabled?: boolean;
   collectionOpenAmountsEnabled?: boolean;
   collectionExpensesEnabled?: boolean;
+  collectionReturnsEnabled?: boolean;
   collections?: Collection[];
   officerPosition?: string;
   wallets: Wallet[];
@@ -198,6 +199,9 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
   if (data.collectionExpensesEnabled !== undefined && typeof data.collectionExpensesEnabled !== "boolean") {
     throw new Error("The ledger response contains invalid collection expense capability.");
   }
+  if (data.collectionReturnsEnabled !== undefined && typeof data.collectionReturnsEnabled !== "boolean") {
+    throw new Error("The ledger response contains invalid collection return capability.");
+  }
   if (data.officerPosition !== undefined && data.officerPosition !== null &&
       (typeof data.officerPosition !== "string" || !data.officerPosition.trim())) {
     throw new Error("The ledger response contains an invalid officer position.");
@@ -334,7 +338,8 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
     collectionGoalsOptional: data.collectionGoalsOptional === true, collectionLifecycleEnabled: data.collectionLifecycleEnabled === true,
     collectionMembersEnabled: data.collectionMembersEnabled === true,
     collectionOpenAmountsEnabled: data.collectionOpenAmountsEnabled === true,
-    collectionExpensesEnabled: data.collectionExpensesEnabled === true, collections, notesEnabled: data.notesEnabled === true,
+    collectionExpensesEnabled: data.collectionExpensesEnabled === true,
+    collectionReturnsEnabled: data.collectionReturnsEnabled === true, collections, notesEnabled: data.notesEnabled === true,
     ...(typeof data.officerPosition === "string" ? { officerPosition: data.officerPosition } : {}), wallets, transactions,
   };
 }

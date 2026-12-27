@@ -587,7 +587,7 @@ test("linked expenses count as spent and leave the collected total and goal alon
   assert.equal(collectionSpent(collection, snapshot.transactions), 30);
   assert.equal(collectionProjection([collection], snapshot.transactions, 970), 1370);
   assert.match(renderCollection(collection, snapshot.transactions, false, 0), /Net <strong>₱70</);
-  assert.deepEqual(toPublicLedger(snapshot).collections, [{ title: "Party", total: 100, spent: 30, target: 500 }]);
+  assert.deepEqual(toPublicLedger(snapshot).collections, [{ title: "Party", total: 100, spent: 30, returned: 0, target: 500 }]);
 });
 
 test("payments without names are grouped by amount, and a missing goal is not mentioned", () => {
@@ -599,4 +599,25 @@ test("payments without names are grouped by amount, and a missing goal is not me
   assert.match(card, /2 people × ₱350/);
   assert.match(card, /1 person × ₱200/);
   assert.doesNotMatch(card, /goal/i);
+});
+
+test("money returned to someone who overpaid comes off what they paid and off the goal", async () => {
+  const ledger = new MockLedger();
+  let snapshot = await ledger.apply("over-create", "create_collection", { title: "Dues", target: null, members: [{ name: "Ana", goal: 50 }] });
+  const id = snapshot.collections![0].id;
+  const memberId = snapshot.collections![0].members![0].id;
+  const record = (request: string, type: string, amount: number, person: Record<string, string>) => ledger.apply(request, "create_collected_income", {
+    transactionId: request, date, type, description: request, amount, category: "Dues", walletId: "mock-cash", toWalletId: "", collectionId: id, ...person,
+  });
+  await record("over-paid", "income", 80, { memberId });
+  snapshot = await record("over-back", "expense", 30, { memberId });
+  const collection = snapshot.collections![0];
+  assert.equal(memberTotal(collection, snapshot.transactions, memberId), 50);
+  assert.equal(collectionTotal(collection, snapshot.transactions), 80);
+  assert.equal(collectionSpent(collection, snapshot.transactions), 30);
+  const card = renderCollection(collection, snapshot.transactions, false, 0);
+  assert.match(card, /1 of 1 paid/);
+  assert.match(card, /₱0 needed/);
+  assert.match(card, /Returned to Ana/);
+  assert.deepEqual(toPublicLedger(snapshot).collections, [{ title: "Dues", total: 80, spent: 30, returned: 30, target: 50 }]);
 });

@@ -51,12 +51,20 @@ const EDIT_OPENERS = ".fab, .account-card__menu-toggle, .tx-date-add, #collectio
 const SPONSOR = "sponsor";
 type SearchPicker = ReturnType<typeof setupSearchPicker>;
 
-function payerOptions(collection: Collection | undefined): { value: string; label: string }[] {
+function payerOptions(collection: Collection | undefined, expense = false): { value: string; label: string }[] {
   if (!collection?.members?.length) return [];
   return [
-    ...(collection.acceptsSponsors ? [{ value: SPONSOR, label: "Sponsor" }] : []),
+    ...(collection.acceptsSponsors && !expense ? [{ value: SPONSOR, label: "Sponsor" }] : []),
     ...collection.members.map((member) => ({ value: member.id, label: member.name })),
   ];
+}
+
+// Income asks who paid. An expense can name who money was returned to.
+function labelPersonField(field: HTMLElement, expense: boolean, open: boolean): void {
+  field.querySelector("label")!.innerHTML = expense ? 'Returned to <span class="form-optional">optional</span>'
+    : open ? 'Person <span class="form-optional">optional</span>' : "Person";
+  field.querySelector("input")!.placeholder = open ? "Search or type a new name" : "Search a name";
+  field.querySelector<HTMLElement>(".account-form__hint")!.hidden = !expense;
 }
 
 // The person part of a request: a listed person, a sponsor (empty ID), or a newly typed name.
@@ -79,6 +87,7 @@ export class Dashboard {
   private collectionMembersEnabled = false;
   private collectionOpenAmountsEnabled = false;
   private collectionExpensesEnabled = false;
+  private collectionReturnsEnabled = false;
   private totalSlide: "current" | "projected" = "current";
   private officerPosition: string | undefined;
   private cleanupDashboard: (() => void) | null = null;
@@ -119,6 +128,7 @@ export class Dashboard {
     this.collectionMembersEnabled = snapshot.collectionMembersEnabled === true;
     this.collectionOpenAmountsEnabled = snapshot.collectionOpenAmountsEnabled === true;
     this.collectionExpensesEnabled = snapshot.collectionExpensesEnabled === true;
+    this.collectionReturnsEnabled = snapshot.collectionReturnsEnabled === true;
     this.officerPosition = snapshot.officerPosition;
     this.canWrite = snapshot.canWrite;
     this.voidEnabled = snapshot.voidEnabled;
@@ -216,7 +226,8 @@ export class Dashboard {
           collectionLifecycleEnabled: this.collectionLifecycleEnabled,
           collectionMembersEnabled: this.collectionMembersEnabled,
           collectionOpenAmountsEnabled: this.collectionOpenAmountsEnabled,
-          collectionExpensesEnabled: this.collectionExpensesEnabled, collections: this.collections,
+          collectionExpensesEnabled: this.collectionExpensesEnabled,
+          collectionReturnsEnabled: this.collectionReturnsEnabled, collections: this.collections,
           ...(this.officerPosition ? { officerPosition: this.officerPosition } : {}),
           wallets: this.wallets, transactions: this.transactions,
         })) return;
@@ -681,6 +692,7 @@ export class Dashboard {
             ${this.collectionMembersEnabled ? `<div class="account-form__field" id="collection-link-member-field" hidden>
               <label id="collection-link-member-label" for="collection-link-member">Person</label>
               ${renderSearchPicker("collection-link-member", "Search a name")}
+              <span class="account-form__hint" hidden>For money given back to someone who paid too much.</span>
             </div>` : ""}
             <div class="account-form__field"><label for="collection-link-reason">Reason for change</label><input id="collection-link-reason" maxlength="500" required /></div>
             <button class="button button--primary" type="submit">Save link</button>
@@ -850,6 +862,7 @@ export class Dashboard {
               ${this.collectionMembersEnabled ? `<div class="account-form__field" id="transaction-member-field" hidden>
                 <label id="transaction-member-label" for="transaction-member">Person</label>
                 ${renderSearchPicker("transaction-member", "Search a name")}
+                <span class="account-form__hint" hidden>For money given back to someone who paid too much.</span>
               </div>` : ""}
             </div>
             <div class="transaction-form__step" id="transaction-wallets" hidden>
@@ -1572,7 +1585,8 @@ export class Dashboard {
     const transactionMember = this.collectionMembersEnabled
       ? setupSearchPicker(transactionModal, "transaction-member") : null;
     const memberField = this.root.querySelector<HTMLElement>("#transaction-member-field");
-    const payerCollection = (): Collection | undefined => transactionType === "income"
+    const payerCollection = (): Collection | undefined =>
+      transactionType === "income" || (transactionType === "expense" && this.collectionReturnsEnabled)
       ? this.collections.find((entry) => entry.id === transactionCollection?.value()) : undefined;
     // Without set amounts the person can be typed in, listed or not, and may be left out.
     const takesNewNames = (collection: Collection | undefined): boolean =>
@@ -1580,15 +1594,17 @@ export class Dashboard {
     const syncMemberField = (): void => {
       if (!transactionMember || !memberField) return;
       const collection = payerCollection();
-      const options = payerOptions(collection);
+      const expense = transactionType === "expense";
+      const options = payerOptions(collection, expense);
       const open = takesNewNames(collection);
       memberField.hidden = !open && options.length === 0;
-      memberField.querySelector("label")!.innerHTML = open ? 'Person <span class="form-optional">optional</span>' : "Person";
-      memberField.querySelector("input")!.placeholder = open ? "Search or type a new name" : "Search a name";
+      labelPersonField(memberField, expense, open);
       transactionMember.setOptions(options);
     };
+    // A name is required for some income. On an expense it only has to be a listed one, if anything is typed.
     const memberMissing = (): boolean =>
-      Boolean(memberField && !memberField.hidden && !takesNewNames(payerCollection()) && !transactionMember?.value());
+      Boolean(memberField && !memberField.hidden && !takesNewNames(payerCollection()) && !transactionMember?.value() &&
+        (transactionType === "income" || transactionMember?.text()));
     const transactionCollection: ReturnType<typeof setupTransactionPicker> | null = this.collectionsEnabled
       ? setupTransactionPicker(transactionModal, "transaction-collection", "None", () => syncMemberField()) : null;
     transactionAmount.addEventListener("input", syncTransferWallets);
@@ -2358,16 +2374,17 @@ const toggleType = (filter: string): void => {
       const linkMember = this.collectionMembersEnabled
         ? setupSearchPicker(linkModal, "collection-link-member") : null;
       const linkMemberField = this.root.querySelector<HTMLElement>("#collection-link-member-field");
-      const linkCollection = (): Collection | undefined => linkingTransaction?.type === "income"
+      const linkCollection = (): Collection | undefined =>
+        linkingTransaction?.type === "income" || (linkingTransaction?.type === "expense" && this.collectionReturnsEnabled)
         ? this.collections.find((entry) => entry.id === linkSelect.value()) : undefined;
       const syncLinkMember = (): void => {
         if (!linkMember || !linkMemberField) return;
         const collection = linkCollection();
-        const options = payerOptions(collection);
+        const expense = linkingTransaction?.type === "expense";
+        const options = payerOptions(collection, expense);
         const open = this.collectionOpenAmountsEnabled && collection !== undefined && isOpenCollection(collection);
         linkMemberField.hidden = !open && options.length === 0;
-        linkMemberField.querySelector("label")!.innerHTML = open ? 'Person <span class="form-optional">optional</span>' : "Person";
-        linkMemberField.querySelector("input")!.placeholder = open ? "Search or type a new name" : "Search a name";
+        labelPersonField(linkMemberField, expense, open);
         linkMember.setOptions(options);
         if (collection && collection.id === linkingTransaction?.collectionId) {
           linkMember.setValue(linkingTransaction.collectionMemberId ?? SPONSOR);
@@ -2623,7 +2640,8 @@ const toggleType = (filter: string): void => {
         const collection = linkCollection();
         const open = this.collectionOpenAmountsEnabled && collection !== undefined && isOpenCollection(collection);
         const payer = linkMemberField && !linkMemberField.hidden ? payerLink(linkMember!, collection?.members ?? []) : {};
-        if (linkMemberField && !linkMemberField.hidden && !open && !linkMember!.value()) {
+        if (linkMemberField && !linkMemberField.hidden && !open && !linkMember!.value() &&
+            (linkingTransaction.type === "income" || linkMember!.text())) {
           showToast("Select a person from the list.", "error", linkModal);
           linkMember!.focus();
           return;

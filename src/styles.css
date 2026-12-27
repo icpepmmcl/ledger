@@ -1403,37 +1403,35 @@ input:disabled {
   outline-color: var(--color-white);
 }
 
-/* Collected, spent and net: three equal columns in their own box. */
+/* Collected, spent and net: one red card each, styled like a selected account card. */
 .collection-card__totals {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
   margin: 1.25rem 0 1rem;
-  padding: 0.75rem 0;
-  border: 1px solid var(--color-line);
-  border-radius: 0.75rem;
-  background: var(--color-surface-muted);
-  text-align: center;
-  color: var(--color-muted);
-  font-size: 0.95rem;
-}
-
-.collection-card__totals strong {
-  display: block;
-  margin-top: 0.15rem;
-  color: var(--color-ink);
-  font-family: var(--font-display);
-  font-size: clamp(1.05rem, 4.5vw, 1.35rem);
-  font-weight: 400;
-  overflow-wrap: anywhere;
 }
 
 .collection-card__totals > span {
   min-width: 0;
-  padding: 0 0.35rem;
+  padding: 0.75rem 0.5rem;
+  border-radius: 0.9rem;
+  background: linear-gradient(135deg, var(--color-red-light), var(--color-red-dark));
+  box-shadow: var(--shadow-card);
+  color: var(--color-white);
+  font-size: clamp(0.65rem, 2.9vw, 0.85rem);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
 }
 
-.collection-card__totals > span + span {
-  border-left: 1px solid var(--color-line);
+.collection-card__totals strong {
+  display: block;
+  margin-top: 0.5rem;
+  font-family: var(--font-display);
+  font-size: clamp(1.05rem, 4.5vw, 1.6rem);
+  font-weight: 400;
+  letter-spacing: normal;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
 }
 
 .collection-card__progress {

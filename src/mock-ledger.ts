@@ -138,7 +138,7 @@ export class MockLedger implements Ledger {
     });
     this.snapshot = {
       canWrite: true, voidEnabled: true, receiptsEnabled: true, transactionReceiptCreationEnabled: true,
-      categoryEditsEnabled: true, titleEditsEnabled: true, dateEditsEnabled: true, notesEnabled: true, collectionsEnabled: true, collectionGoalsOptional: true, collectionLifecycleEnabled: true, collectionMembersEnabled: true, collectionOpenAmountsEnabled: true, collectionExpensesEnabled: true, collections: [], officerPosition: "Mock officer", wallets: [wallet],
+      categoryEditsEnabled: true, titleEditsEnabled: true, dateEditsEnabled: true, notesEnabled: true, collectionsEnabled: true, collectionGoalsOptional: true, collectionLifecycleEnabled: true, collectionMembersEnabled: true, collectionOpenAmountsEnabled: true, collectionExpensesEnabled: true, collectionReturnsEnabled: true, collections: [], officerPosition: "Mock officer", wallets: [wallet],
       transactions: [...openingTransactions([{ ...wallet, balance: 900 }], openingDate), sampleIncome],
     };
   }
@@ -316,8 +316,9 @@ export class MockLedger implements Ledger {
       if (collectionId && !target) return fail("Select an active collection.");
       const income = transaction.type === "income";
       if ((transaction.collectionMemberId ?? "") !== (payload.expectedMemberId ?? "")) return fail("The transaction changed. Refresh it before linking.");
-      const memberId = target && income ? resolveMember(target, payload) : "";
-      const problem = target && income ? memberAssignmentError(target, memberId) : null;
+      const memberId = target ? resolveMember(target, payload) : "";
+      // An expense only names a person when money is returned to them.
+      const problem = target && (income || memberId) ? memberAssignmentError(target, memberId) : null;
       if (problem) return fail(problem);
       if ((transaction.collectionId ?? "") === collectionId && (transaction.collectionMemberId ?? "") === memberId) {
         return fail("Choose a different collection or person.");
@@ -349,9 +350,9 @@ export class MockLedger implements Ledger {
       const collectionId = action === "create_collected_income" ? text(payload.collectionId) : "";
       const linked = next.collections!.find((item) => item.id === collectionId && !item.archived);
       if (collectionId && (type === "transfer" || !linked)) return fail("Select an active collection.");
-      const memberId = linked && type === "income" ? resolveMember(linked, payload) : "";
+      const memberId = linked ? resolveMember(linked, payload) : "";
       if (linked) {
-        const problem = type === "income" ? memberAssignmentError(linked, memberId) : null;
+        const problem = type === "income" || memberId ? memberAssignmentError(linked, memberId) : null;
         if (problem) return fail(problem);
         linked.editHistory.push({
           description: `Linked ${result.transaction.description}`, createdAt: new Date().toISOString(),

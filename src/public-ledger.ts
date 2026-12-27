@@ -76,14 +76,15 @@ function renderDate(date: string, transactions: readonly PublicTransaction[]): s
     </details>`;
 }
 
-function renderCollectionCard({ title, total, spent, target }: PublicLedger["collections"][number]): string {
-  const over = target === null ? 0 : (Math.round(total * 100) - Math.round(target * 100)) / 100;
+function renderCollectionCard({ title, total, spent, returned, target }: PublicLedger["collections"][number]): string {
+  const counted = (Math.round(total * 100) - Math.round(returned * 100)) / 100;
+  const over = target === null ? 0 : (Math.round(counted * 100) - Math.round(target * 100)) / 100;
   return `
     <article class="collection-card">
       <div class="collection-card__status"><span>${target !== null && over >= 0 ? "Goal reached" : "Ongoing"}</span></div>
       <div class="collection-card__header"><h3>${escapeHtml(title)}</h3></div>
       ${renderFigures(total, spent)}
-      ${target ? `<div class="collection-card__progress" role="progressbar" aria-label="${escapeHtml(title)} progress" aria-valuemin="0" aria-valuemax="${target}" aria-valuenow="${Math.min(total, target)}"><span style="width: ${Math.min(100, total / target * 100)}%"></span></div>
+      ${target ? `<div class="collection-card__progress" role="progressbar" aria-label="${escapeHtml(title)} progress" aria-valuemin="0" aria-valuemax="${target}" aria-valuenow="${Math.min(counted, target)}"><span style="width: ${Math.min(100, counted / target * 100)}%"></span></div>
       <p class="collection-card__remaining">${over > 0 ? `${peso(over)} above goal` : `${peso(-over || 0)} needed`} · Goal ${peso(target)}</p>` : ""}
     </article>`;
 }

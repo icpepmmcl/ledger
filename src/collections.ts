@@ -74,9 +74,21 @@ export function memberAssignmentError(collection: Collection, memberId: string):
   return members.some((member) => member.id === memberId) ? null : "Select a person in this collection.";
 }
 
-/** Without a member ID, totals the income that is not assigned to anyone. */
+/** What a person paid, less what was returned to them. Without a member ID, the income not assigned to anyone. */
 export function memberTotal(collection: Collection, transactions: readonly Transaction[], memberId?: string): number {
-  return collectionTotal(collection, transactions.filter((transaction) => transaction.collectionMemberId === memberId));
+  const own = transactions.filter((transaction) => transaction.collectionMemberId === memberId);
+  const returned = memberId === undefined ? 0 : collectionSpent(collection, own);
+  return (Math.round(collectionTotal(collection, own) * 100) - Math.round(returned * 100)) / 100;
+}
+
+/** Linked expenses that name a person: money given back to someone who paid too much. */
+export function collectionReturned(collection: Collection, transactions: readonly Transaction[]): number {
+  return collectionSpent(collection, transactions.filter((transaction) => transaction.collectionMemberId !== undefined));
+}
+
+/** What counts towards the goal: the money collected, less what was returned. */
+export function collectionTowardGoal(collection: Collection, transactions: readonly Transaction[]): number {
+  return (Math.round(collectionTotal(collection, transactions) * 100) - Math.round(collectionReturned(collection, transactions) * 100)) / 100;
 }
 
 const CHEVRON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
@@ -88,16 +100,17 @@ const peopleCount = (count: number): string => `${count} ${count === 1 ? "person
 function renderPayers(collection: Collection, transactions: readonly Transaction[]): string {
   const named = (collection.members ?? [])
     .map((member) => ({ name: member.name, cents: Math.round(memberTotal(collection, transactions, member.id) * 100) }))
-    .filter((row) => row.cents > 0);
+    .filter((row) => row.cents !== 0);
+  const returned = named.filter((row) => row.cents < 0);
   const unnamed = transactions.filter((transaction) => transaction.collectionId === collection.id &&
     transaction.type === "income" && !transaction.void && !transaction.collectionMemberId);
   const sponsored = collection.acceptsSponsors ? memberTotal(collection, transactions) : 0;
-  const rows: { name: string; cents: number }[] = [...named,
+  const rows: { name: string; cents: number }[] = [...named.filter((row) => row.cents > 0),
     ...(collection.acceptsSponsors ? [] : unnamed.map((transaction) => ({ name: "", cents: Math.round(transaction.amount * 100) })))];
-  if (!rows.length && !sponsored) return "";
+  if (!rows.length && !sponsored && !returned.length) return "";
   const groups = new Map<number, string[]>();
   for (const row of rows) groups.set(row.cents, [...groups.get(row.cents) ?? [], row.name]);
-  const figure = (cents: number): string => `<span class="money-figure">₱${(cents / 100).toLocaleString()}</span>`;
+  const figure = (cents: number): string => `<span class="money-figure">${cents < 0 ? "−" : ""}₱${(Math.abs(cents) / 100).toLocaleString()}</span>`;
   const person = (label: string, cents: number): string => `<li class="collection-card__person">
             <span class="collection-card__person-name">${label}</span>
             <span class="collection-card__person-amount collection-card__person-amount--paid">${figure(cents)}</span>
@@ -122,6 +135,7 @@ function renderPayers(collection: Collection, transactions: readonly Transaction
         </summary>
         <ul class="collection-card__entries collection-card__people">
           ${[...groups].sort(([a], [b]) => b - a).map(([cents, names]) => group(cents, names)).join("")}
+          ${returned.map((row) => person(`Returned to ${escapeHtml(row.name)}`, row.cents)).join("")}
           ${sponsored > 0 ? `<li class="collection-card__person collection-card__person--other">
             <span class="collection-card__person-name">Sponsors</span>
             <span class="collection-card__person-amount">₱${sponsored.toLocaleString()}</span>
@@ -171,7 +185,7 @@ export function collectionSpent(collection: Collection, transactions: readonly T
 
 export function collectionProjection(collections: readonly Collection[], transactions: readonly Transaction[], balance: number): number {
   return (Math.round(balance * 100) + collections.reduce((sum, collection) =>
-    sum + (collection.archived || collection.target === null ? 0 : Math.max(0, Math.round(collection.target * 100) - Math.round(collectionTotal(collection, transactions) * 100))), 0)) / 100;
+    sum + (collection.archived || collection.target === null ? 0 : Math.max(0, Math.round(collection.target * 100) - Math.round(collectionTowardGoal(collection, transactions) * 100))), 0)) / 100;
 }
 
 export function renderFigures(total: number, spent: number): string {
@@ -186,12 +200,16 @@ export function renderFigures(total: number, spent: number): string {
 export function renderCollection(collection: Collection, transactions: readonly Transaction[], canWrite: boolean, index: number, lifecycleEnabled = false): string {
   const entries = transactions.filter((transaction) => transaction.collectionId === collection.id);
   const total = collectionTotal(collection, transactions);
-  const remaining = collection.target === null ? null : Math.max(0, Math.round(collection.target * 100) - Math.round(total * 100)) / 100;
-  const progress = collection.target === null ? null : Math.min(100, total / collection.target * 100);
-  const overage = collection.target === null ? 0 : Math.max(0, Math.round(total * 100) - Math.round(collection.target * 100)) / 100;
+  const counted = collectionTowardGoal(collection, transactions);
+  const remaining = collection.target === null ? null : Math.max(0, Math.round(collection.target * 100) - Math.round(counted * 100)) / 100;
+  const progress = collection.target === null ? null : Math.min(100, counted / collection.target * 100);
+  const overage = collection.target === null ? 0 : Math.max(0, Math.round(counted * 100) - Math.round(collection.target * 100)) / 100;
   const spent = collectionSpent(collection, transactions);
   const payer = (transaction: Transaction): string => {
-    if (transaction.type === "expense") return "Expense · ";
+    if (transaction.type === "expense") {
+      const person = collection.members?.find((entry) => entry.id === transaction.collectionMemberId);
+      return person ? `Returned to ${person.name} · ` : "Expense · ";
+    }
     if (!collection.members?.length) return "";
     const member = collection.members.find((entry) => entry.id === transaction.collectionMemberId);
     return `${member ? member.name : collection.acceptsSponsors ? "Sponsor" : isOpenCollection(collection) ? "No name" : "Unassigned"} · `;
@@ -215,7 +233,7 @@ export function renderCollection(collection: Collection, transactions: readonly 
       </div>
       ${renderFigures(total, spent)}
       ${collection.target !== null && remaining !== null && progress !== null ? `<div class="collection-card__progress" role="progressbar" aria-label="Collection progress"
-        aria-valuemin="0" aria-valuemax="${collection.target}" aria-valuenow="${Math.min(total, collection.target)}">
+        aria-valuemin="0" aria-valuemax="${collection.target}" aria-valuenow="${Math.min(counted, collection.target)}">
         <span style="width: ${progress}%"></span>
       </div>
       <p class="collection-card__remaining">${overage > 0 ? `₱${overage.toLocaleString()} above goal` : `₱${remaining.toLocaleString()} needed`} · Goal ₱${collection.target.toLocaleString()}</p>` : ""}
