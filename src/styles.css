@@ -3042,6 +3042,20 @@ input:disabled {
   background: var(--color-surface-muted);
 }
 
+.amount-fill {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.amount-fill[hidden] {
+  display: none;
+}
+
+.amount-fill > .account-form__hint {
+  flex-basis: 100%;
+}
+
 .collection-people__button {
   justify-self: start;
 }

@@ -839,6 +839,10 @@ export class Dashboard {
                   <span aria-hidden="true">₱</span>
                   <input id="transaction-amount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" aria-label="Amount in PHP" required />
                 </div>
+                <div class="amount-fill" id="transaction-amount-fill" role="group" aria-label="Move a wallet's full balance" hidden>
+                  <span class="account-form__hint">Move everything from a wallet:</span>
+                  ${expenseTransactionWallets(this.wallets, Number.NaN).map((wallet) => `<button type="button" class="filter-chip amount-fill__button" data-wallet-id="${escapeHtml(wallet.id)}" data-balance="${wallet.balance}" aria-pressed="false">${escapeHtml(wallet.name)} <span class="money-figure">₱${wallet.balance.toLocaleString()}</span></button>`).join("")}
+                </div>
               </div>
               <div class="account-form__field">
                 <label for="transaction-date">Date</label>
@@ -1558,6 +1562,12 @@ export class Dashboard {
       transactionCategory.required = !transfer && !this.categoryEditsEnabled;
       transactionCategory.disabled = transfer;
       transactionDestinationField.hidden = !transfer;
+      const amountFill = this.root.querySelector<HTMLElement>("#transaction-amount-fill")!;
+      amountFill.hidden = !transfer || !amountFill.querySelector("button");
+      amountFill.querySelectorAll("button").forEach((button) => {
+        button.classList.remove("active");
+        button.setAttribute("aria-pressed", "false");
+      });
       transactionTitle.placeholder = transfer ? "e.g. Wallet transfer" : transactionType === "income" ? "e.g. Membership dues" : "e.g. Office supplies";
       closeCategories();
       transactionDestination.close();
@@ -1608,6 +1618,26 @@ export class Dashboard {
     const transactionCollection: ReturnType<typeof setupTransactionPicker> | null = this.collectionsEnabled
       ? setupTransactionPicker(transactionModal, "transaction-collection", "None", () => syncMemberField()) : null;
     transactionAmount.addEventListener("input", syncTransferWallets);
+    // Transfers only: one tap fills a wallet's whole balance and picks it as the source.
+    const amountFill = this.root.querySelector<HTMLElement>("#transaction-amount-fill")!;
+    const fillButtons = [...amountFill.querySelectorAll<HTMLButtonElement>("button")];
+    const syncAmountFill = (): void => {
+      fillButtons.forEach((button) => {
+        const chosen = transactionWallet.value() === button.dataset.walletId &&
+          transactionAmount.valueAsNumber === Number(button.dataset.balance);
+        button.classList.toggle("active", chosen);
+        button.setAttribute("aria-pressed", String(chosen));
+      });
+    };
+    fillButtons.forEach((button) => button.addEventListener("click", () => {
+      transactionAmount.value = button.dataset.balance!;
+      syncTransferWallets();
+      transactionWallet.setValue(button.dataset.walletId!);
+      syncTransferWallets();
+      syncAmountFill();
+      transactionAmount.dispatchEvent(new Event("input", { bubbles: true }));
+    }));
+    transactionAmount.addEventListener("input", syncAmountFill);
     const setTransactionStep = (step: 1 | 2 | 3, focus = true): void => {
       transactionStep = step;
       transactionDetails.hidden = step !== 1;
