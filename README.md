@@ -14,6 +14,7 @@ A financial ledger for ICpEP-MMCL officers, built with TypeScript, Vite, and Sup
 - Group income in collections, track progress toward goals (overall and per person), and preview the potential grand total.
 - Keep open dashboards updated through Supabase Realtime.
 - Lock editing while the device is offline, and refresh when the connection returns.
+- View the dashboard as it was on a past date.
 - Download a CSV backup of the records.
 - Let officers change their own password.
 
@@ -40,7 +41,7 @@ Made the ledger faster to use, open to members, and easier to pass on.
 - **Collections:** per-person tracking, sponsors, open amounts, archiving, linked expenses, money returned, and collected, spent and net totals.
 - **Corrections:** title, date, category and note edits, all kept in history. A refused change names the wallet and date that would run short.
 - **Receipts:** required for new transactions, camera upload on phones, and a preview with details, previous and next, and rotate.
-- **Everyday use:** compact rows, repeat last action, full-balance transfers, a better phone layout, and an offline lock.
+- **Everyday use:** compact rows, repeat last action, a view of any past date, full-balance transfers, a better phone layout, and an offline lock.
 - **Transparency:** a public view-only page without names or receipts.
 - **Handover:** CSV backup, password changes in the app, a job that keeps the database awake, a handover guide, and a copy of the backend in this repository.
 
@@ -85,7 +86,8 @@ Mock testing does not verify the real database, permissions, Drive integration, 
 - Transactions show as one-line rows; click or tap a row to expand it, which closes the one that was open (keyboard focus also opens a row). Back-to-back payments to the same collection are grouped under one header showing the collection, payment count, and total.
 - Income can exceed a goal. The collection shows the excess, while the actual income remains in the ledger and balance. Use the grand-total card's controls to view the projected total when at least one active collection has a goal. It adds remaining goals to the current grand total, excludes archived collections and collections without goals, and assumes no other balance changes. It is an estimate, not a balance.
 
-- **Backup**, beside **Collapse all**, downloads a CSV spreadsheet of every transaction in the dates you choose, with voided ones included and marked. It contains people's names. It is a readable copy and cannot restore the database by itself.
+- **Past date**, beside **Collapse all**, opens the whole dashboard as it was at the end of a chosen day: balances, collections and transactions. It goes by transaction date and includes later corrections and voids. A collection appears from its first transaction and keeps its current goal and status. This view cannot be edited; **Back to today** closes it. A backup still covers the whole ledger.
+- **Backup**, beside **Past date**, downloads a CSV spreadsheet of every transaction in the dates you choose, with voided ones included and marked. It contains people's names. It is a readable copy and cannot restore the database by itself.
 - **Change password**, beside your position at the top, needs the current password and signs out every other device using that login. It sends no email. A forgotten password must be reset by the Supabase administrator; see the [handover guide](HANDOVER.md).
 
 Receipts accept JPEG, PNG, or WebP files up to 10 MB. Uploads use the transaction ID as their filename, with an extension matching the file type. Replacements can share a filename; their retained versions are separate files. Files are served through the signed-in ledger, without public Drive sharing.

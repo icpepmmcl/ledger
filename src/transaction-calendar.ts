@@ -24,6 +24,11 @@ export function ledgerToday(now: Date = new Date()): Date {
   return calendarDate(value("year"), value("month") - 1, value("day"));
 }
 
+export function parseLedgerDate(dateStr: string): Date {
+  const [year, month, day] = dateStr.split("-").map(Number);
+  return calendarDate(year, month - 1, day);
+}
+
 export function millisecondsUntilLedgerTomorrow(now: Date): number {
   // Asia/Manila currently observes UTC+08:00 year-round.
   const manilaOffset = 8 * 60 * 60 * 1000;
@@ -69,8 +74,7 @@ export function monthLabel(month: number): string {
 }
 
 export function longDate(dateStr: string): string {
-  const [year, month, day] = dateStr.split("-").map(Number);
-  return calendarDate(year, month - 1, day)
+  return parseLedgerDate(dateStr)
     .toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 }
 

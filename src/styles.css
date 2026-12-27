@@ -4775,8 +4775,8 @@ body.site-animate .account-card {
   }
 }
 
-/* Phones: the pills and the collapse control share one row. Pills scroll sideways if they run out of room. */
-@media (max-width: 600px) {
+/* Phones and small tablets: the pills and the view controls share one row, so the controls show only icons. Pills scroll sideways if they run out of room. */
+@media (max-width: 840px) {
   .transactions__filters {
     flex-wrap: nowrap;
     align-items: center;
@@ -5375,6 +5375,70 @@ small,
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
   gap: 0.75rem;
+}
+
+/* ===== A past date ===== */
+/* Editing is off in this view, so the corners where the + and repeat buttons sit are free. */
+.past-bar {
+  position: fixed;
+  z-index: 30;
+  bottom: max(1.25rem, env(safe-area-inset-bottom));
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  padding: 0.45rem 0.5rem 0.45rem 1.25rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 1.75rem;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  color: var(--color-ink);
+  font-family: var(--font-label);
+  font-size: 1rem;
+  line-height: 1.25;
+  transform: translateX(-50%);
+}
+
+.past-bar strong {
+  font-weight: 400;
+  color: var(--color-red);
+  white-space: nowrap;
+}
+
+:root[data-theme="dark"] .past-bar strong {
+  color: var(--color-expense);
+}
+
+.past-bar .button {
+  flex: none;
+  min-width: 0;
+  padding: 0.45rem 1rem;
+  white-space: nowrap;
+}
+
+.past-bar--entering {
+  animation: past-bar-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes past-bar-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 1.5rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .past-bar--entering {
+    animation: none;
+  }
+}
+
+/* The end of the page scrolls clear of the bar. */
+.dashboard--past {
+  padding-bottom: 5.5rem;
 }
 
 /* ===== Printed report ===== */

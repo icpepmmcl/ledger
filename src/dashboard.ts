@@ -6,7 +6,7 @@ import { LedgerSync } from "./ledger-sync";
 import { prefersReducedMotion, tabular } from "./loading";
 import { dismissToast, showToast } from "./notifications";
 import { asset, GRADIENT_URL, renderSocialLinks } from "./shared-ui";
-import { EARLIEST_LEDGER_DATE, firstAvailableMonth, formatDateLabel, ledgerToday, millisecondsUntilLedgerTomorrow, monthDates, monthIndex, monthLabel, rangeDates, transactionDateBounds } from "./transaction-calendar";
+import { EARLIEST_LEDGER_DATE, firstAvailableMonth, formatDateLabel, ledgerToday, millisecondsUntilLedgerTomorrow, monthDates, monthIndex, monthLabel, parseLedgerDate, rangeDates, transactionDateBounds } from "./transaction-calendar";
 import { formatTransactionAmount, RECEIPT_LINK_ICON, renderTransactionHistory, renderTransactionVoid, type Transaction } from "./transaction-history";
 import { createPickerPopup, renderSearchPicker, renderTransactionPicker, setupSearchPicker, setupTransactionPicker } from "./transaction-picker";
 import { ReceiptCache, receiptTransactions, setupReceiptViewer } from "./receipt-viewer";
@@ -17,6 +17,7 @@ import { collectionProjection, findMember, isOpenCollection, membersError, membe
 import { TransactionReceiptCreation } from "./transaction-receipt";
 import { explainBalanceError } from "./wallet-history";
 import { renderRecordsButton, renderRecordsModal, setupRecords } from "./records";
+import { renderPastBar, renderPastButton, renderPastModal, setupPastView, snapshotAsOf } from "./past-view";
 import { renderPasswordModal, setupPasswordModal, type ChangePassword } from "./change-password";
 import { groupByCollection, groupCountLabel, groupSummary, isGroupRun } from "./transaction-groups";
 
@@ -82,6 +83,9 @@ function payerLink(picker: SearchPicker, members: readonly CollectionMember[]): 
 }
 
 export class Dashboard {
+  // The ledger as last loaded. The fields below show it, or a past day of it.
+  private live!: LedgerSnapshot;
+  private pastDate: string | null = null;
   private wallets: Wallet[] = [];
   private transactions: Transaction[] = [];
   private collections: Collection[] = [];
@@ -125,7 +129,9 @@ export class Dashboard {
     this.setSnapshot(snapshot);
   }
 
-  private setSnapshot(snapshot: LedgerSnapshot): void {
+  private setSnapshot(live: LedgerSnapshot): void {
+    this.live = live;
+    const snapshot = this.pastDate ? snapshotAsOf(live, this.pastDate) : live;
     this.wallets = snapshot.wallets;
     this.transactions = snapshot.transactions;
     this.collections = snapshot.collections ?? [];
@@ -225,7 +231,7 @@ export class Dashboard {
         "dialog[open], .fab-menu.is-open, #tx-date-picker:not([hidden]), .account-card__menu:not([hidden])",
       )),
       (snapshot) => {
-        if (JSON.stringify(snapshot) === JSON.stringify({
+        if (JSON.stringify(snapshot) === JSON.stringify(this.pastDate ? this.live : {
           canWrite: this.canWrite, voidEnabled: this.voidEnabled, receiptsEnabled: this.receiptsEnabled,
           transactionReceiptCreationEnabled: this.transactionReceiptCreationEnabled, categoryEditsEnabled: this.categoryEditsEnabled,
           titleEditsEnabled: this.titleEditsEnabled, dateEditsEnabled: this.dateEditsEnabled, notesEnabled: this.notesEnabled,
@@ -318,6 +324,17 @@ export class Dashboard {
     };
   }
 
+  // Opens the dashboard as it was on a past date, or today's with null.
+  private showDate(date: string | null): void {
+    this.pastDate = date;
+    this.setSnapshot(this.live);
+    this.cleanupDashboard?.();
+    this.renderDashboard();
+    this.root.querySelector("#past-bar")?.classList.add("past-bar--entering");
+    window.scrollTo(0, 0);
+    this.root.querySelector<HTMLElement>(date ? "#past-exit" : "#past-open")?.focus({ preventScroll: true });
+  }
+
   // The newest recorded entry that still stands; opening balances are not something to repeat.
   private lastRecorded(): Transaction | undefined {
     return [...this.transactions].reverse().find((entry) =>
@@ -338,7 +355,8 @@ export class Dashboard {
         return acc;
       }, {} as Record<string, Transaction[]>);
     const transactionsById = new Map(this.transactions.map((transaction) => [transaction.id, transaction]));
-    let today = ledgerToday();
+    const lastDay = (now?: Date): Date => this.pastDate ? parseLedgerDate(this.pastDate) : ledgerToday(now);
+    let today = lastDay();
     let currentMonth = monthIndex(today);
     let selectedMonth = viewState?.selectedMonth ?? (initialDate
       ? Number(initialDate.slice(0, 4)) * 12 + Number(initialDate.slice(5, 7)) - 1
@@ -350,7 +368,7 @@ export class Dashboard {
     const dateBoundsAttributes = `min="${escapeHtml(dateBounds.min)}" max="${escapeHtml(dateBounds.max)}"`;
 
     this.root.innerHTML = `
-      <div class="dashboard${this.canWrite ? "" : " dashboard--readonly"}">
+      <div class="dashboard${this.canWrite ? "" : " dashboard--readonly"}${this.pastDate ? " dashboard--past" : ""}">
         ${this.mockMode ? '<div class="mock-banner" role="status">Mock ledger &mdash; changes are temporary. The official database is not connected.</div>' : ""}
         <nav class="top-nav">
           <img class="top-nav__logo" src="${asset("assets/logo_cut_red.png")}" alt="ICpEP-MMCL" />
@@ -481,6 +499,7 @@ export class Dashboard {
                 <svg class="tx-collapse-toggle__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6 5 5 5-5"/><path d="m7 13 5 5 5-5"/></svg>
                 <span class="tx-collapse-toggle__label">Collapse all</span>
               </button>
+              ${renderPastButton(this.pastDate)}
               ${renderRecordsButton()}
             </div>
           </div>
@@ -742,6 +761,8 @@ export class Dashboard {
             </div>
           </div>
         </dialog>
+        ${renderPastModal()}
+        ${renderPastBar(this.pastDate)}
         ${renderRecordsModal()}
         ${renderPasswordModal()}
         <dialog class="edit-modal" id="void-modal" aria-labelledby="void-modal-title">
@@ -962,7 +983,7 @@ export class Dashboard {
       const list = this.root.querySelector<HTMLElement>("#tx-list")!;
       list.innerHTML = dates.map((date) => {
         const txs = transactionsByDate[date] ?? [];
-        const title = `<span class="tx-date-heading">${date === todayKey ? '<span class="tx-date-today">Today</span>' : ""}<span class="tx-date-title">${formatDateLabel(date)}</span></span>`;
+        const title = `<span class="tx-date-heading">${date === todayKey && !this.pastDate ? '<span class="tx-date-today">Today</span>' : ""}<span class="tx-date-title">${formatDateLabel(date)}</span></span>`;
         if (txs.length === 0) {
           if (!this.canWrite || date < EARLIEST_LEDGER_DATE) {
             return `<div class="tx-date-section" data-date="${date}"><div class="tx-date-header">${title}<span class="tx-date-line"></span></div></div>`;
@@ -2010,8 +2031,15 @@ export class Dashboard {
       });
     });
 
-    setupRecords(this.root, () => ({ transactions: this.transactions, collections: this.collections }),
-      () => monthDates(monthIndex(ledgerToday()), ledgerToday())[0]);
+    const actualToday = (): string => monthDates(monthIndex(ledgerToday()), ledgerToday())[0];
+    // A backup always covers the whole ledger, even while a past date is open.
+    setupRecords(this.root, () => ({ transactions: this.live.transactions, collections: this.live.collections ?? [] }), actualToday);
+    setupPastView(this.root, {
+      date: this.pastDate,
+      earliest: () => this.live.transactions.reduce((first, entry) => entry.date < first ? entry.date : first, EARLIEST_LEDGER_DATE),
+      today: actualToday,
+      show: (date) => this.showDate(date),
+    });
     setupPasswordModal(this.root, this.changePassword, (message) => showToast(message, "info"));
 
     const logoutBtn = this.root.querySelector<HTMLButtonElement>("#logout-btn");
@@ -3504,7 +3532,7 @@ const toggleType = (filter: string): void => {
     const refreshToday = (): void => {
       window.clearTimeout(dayTimer);
       const now = new Date();
-      const nextToday = ledgerToday(now);
+      const nextToday = lastDay(now);
       const nextMonth = monthIndex(nextToday);
       const nextTodayKey = monthDates(nextMonth, nextToday)[0];
       if (nextTodayKey !== todayKey) {
