@@ -4467,6 +4467,16 @@ body.site-animate .account-card {
   text-transform: uppercase;
 }
 
+.transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded) .tx-item {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .transactions__list[data-density="compact"] .tx-item-shell:not(.is-expanded) .tx-item:hover {
+    background: var(--color-surface-muted);
+  }
+}
+
 .transactions__list[data-density="compact"] .tx-item:focus-visible {
   outline: 2px solid var(--color-red);
   outline-offset: 2px;

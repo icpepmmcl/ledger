@@ -2038,7 +2038,6 @@ export class Dashboard {
 
     // One row per transaction, expanded on hover, focus or tap.
     let lastSwipeAt = 0;
-    const expandTimers = new WeakMap<HTMLElement, number>();
     const resizing = new WeakMap<HTMLElement, Animation>();
     const TIMING = { duration: 240, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" };
     const GLIDING = ".tx-item__category, .tx-item__desc, .tx-item__member, .tx-item__amount";
@@ -2093,49 +2092,47 @@ export class Dashboard {
         });
       });
     };
-    const setExpanded = (shell: HTMLElement, expanded: boolean, delay: number): void => {
-      window.clearTimeout(expandTimers.get(shell));
-      expandTimers.set(shell, window.setTimeout(() => {
-        if (!shell.isConnected) return;
-        animateResize([shell], () => shell.classList.toggle("is-expanded", expanded));
-      }, delay));
+    // Rows above the chosen one can close while it opens. Scrolling by the same amount on every
+    // frame keeps the chosen row where it was clicked instead of letting it slide away.
+    const holdInPlace = (element: HTMLElement, change: () => void): void => {
+      let scroller: HTMLElement | null = element.parentElement;
+      while (scroller && !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) {
+        scroller = scroller.parentElement;
+      }
+      const top = element.getBoundingClientRect().top;
+      change();
+      const until = performance.now() + TIMING.duration + 60;
+      const correct = (): void => {
+        if (!element.isConnected) return;
+        const moved = element.getBoundingClientRect().top - top;
+        if (moved) (scroller ?? window).scrollBy({ top: moved, behavior: "instant" });
+        if (performance.now() < until) window.requestAnimationFrame(correct);
+      };
+      correct();
     };
-    list.addEventListener("pointerover", (event) => {
-      if (event.pointerType !== "mouse" || !(event.target instanceof Element)) return;
-      const shell = event.target.closest<HTMLElement>(".tx-item-shell");
-      if (shell && !shell.classList.contains("is-expanded")) setExpanded(shell, true, 120);
-      else if (shell) window.clearTimeout(expandTimers.get(shell));
-    });
-    list.addEventListener("pointerout", (event) => {
-      if (event.pointerType !== "mouse" || !(event.target instanceof Element)) return;
-      const shell = event.target.closest<HTMLElement>(".tx-item-shell");
-      if (!shell || (event.relatedTarget instanceof Node && shell.contains(event.relatedTarget))) return;
-      if (shell.querySelector(":focus-visible")) return;
-      setExpanded(shell, false, 60);
-    });
+    // Opening a row closes whichever other one was open.
+    const openOnly = (shell: HTMLElement, open: boolean): void => {
+      const others = [...list.querySelectorAll<HTMLElement>(".tx-item-shell.is-expanded")].filter((other) => other !== shell);
+      holdInPlace(shell, () => animateResize([...others, shell], () => {
+        others.forEach((other) => other.classList.remove("is-expanded"));
+        shell.classList.toggle("is-expanded", open);
+      }));
+    };
     list.addEventListener("focusin", (event) => {
       if (!(event.target instanceof HTMLElement) || !event.target.matches(":focus-visible")) return;
       const shell = event.target.closest<HTMLElement>(".tx-item-shell");
-      if (shell && !shell.classList.contains("is-expanded")) setExpanded(shell, true, 0);
+      if (shell && !shell.classList.contains("is-expanded")) openOnly(shell, true);
     });
-    list.addEventListener("focusout", (event) => {
-      if (!(event.target instanceof Element)) return;
-      const shell = event.target.closest<HTMLElement>(".tx-item-shell");
-      if (!shell || (event.relatedTarget instanceof Node && shell.contains(event.relatedTarget))) return;
-      if (!shell.matches(":hover")) setExpanded(shell, false, 0);
-    });
-    // Touch and pen have no hover, so a tap opens or closes a row.
+    // A click or tap opens a row; its top line closes it again. Hovering never moves anything.
     list.addEventListener("click", (event) => {
-      if (!(event.target instanceof Element) || (event as PointerEvent).pointerType === "mouse") return;
-      if (event.target.closest("button, a, summary") || Date.now() - lastSwipeAt < 400) return;
+      if (!(event.target instanceof Element)) return;
+      if (event.target.closest("button, a, summary, .tx-item__hover-zone, .tx-item__swipe-actions") || Date.now() - lastSwipeAt < 400) return;
       const shell = event.target.closest<HTMLElement>(".tx-item-shell");
       if (!shell) return;
       const open = !shell.classList.contains("is-expanded");
-      const others = [...list.querySelectorAll<HTMLElement>(".tx-item-shell.is-expanded")].filter((other) => other !== shell);
-      animateResize([...others, shell], () => {
-        others.forEach((other) => other.classList.remove("is-expanded"));
-        shell.classList.toggle("is-expanded", open);
-      });
+      // Selecting or reading the details of an open row must not close it.
+      if (!open && (!event.target.closest(".tx-item__top") || window.getSelection()?.toString())) return;
+      openOnly(shell, open);
     });
 
     this.captureViewState = () => {
