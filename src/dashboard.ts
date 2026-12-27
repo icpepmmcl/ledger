@@ -16,6 +16,7 @@ import { MAX_RECEIPT_BYTES, RECEIPT_TYPES, RECEIPT_UPLOAD_ERROR } from "./receip
 import { collectionProjection, findMember, isOpenCollection, membersError, membersGoal, parseMemberNames, renderCollection, type Collection, type CollectionMember } from "./collections";
 import { TransactionReceiptCreation } from "./transaction-receipt";
 import { explainBalanceError } from "./wallet-history";
+import { renderRecordsButton, renderRecordsModal, setupRecords } from "./records";
 import { renderPasswordModal, setupPasswordModal, type ChangePassword } from "./change-password";
 import { groupByCollection, groupCountLabel, groupSummary, isGroupRun } from "./transaction-groups";
 
@@ -480,6 +481,7 @@ export class Dashboard {
                 <svg class="tx-collapse-toggle__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 6 5 5 5-5"/><path d="m7 13 5 5 5-5"/></svg>
                 <span class="tx-collapse-toggle__label">Collapse all</span>
               </button>
+              ${renderRecordsButton()}
             </div>
           </div>
           <div class="transactions__list" id="tx-list" data-density="compact">
@@ -740,6 +742,7 @@ export class Dashboard {
             </div>
           </div>
         </dialog>
+        ${renderRecordsModal()}
         ${renderPasswordModal()}
         <dialog class="edit-modal" id="void-modal" aria-labelledby="void-modal-title">
           <div class="edit-modal__header">
@@ -2007,6 +2010,8 @@ export class Dashboard {
       });
     });
 
+    setupRecords(this.root, () => ({ transactions: this.transactions, collections: this.collections }),
+      () => monthDates(monthIndex(ledgerToday()), ledgerToday())[0]);
     setupPasswordModal(this.root, this.changePassword, (message) => showToast(message, "info"));
 
     const logoutBtn = this.root.querySelector<HTMLButtonElement>("#logout-btn");

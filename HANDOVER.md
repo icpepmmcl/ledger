@@ -37,7 +37,7 @@ For each account, check that the recovery email and phone belong to the organiza
 
 ## Every month
 
-1. **Save a copy of the records.** In Supabase, open **Table Editor**, then `ledger_transactions`, and export it as CSV. Do the same for `ledger_wallets`, `ledger_collections`, `ledger_collection_members` and `ledger_collection_transactions`. Put the files in the organization's private Drive. They contain people's names, so do not share them publicly. You can open these copies in a spreadsheet, but they do not restore the ledger by themselves.
+1. **Save a copy of the records.** In the ledger, select **Backup** above the transactions, then **Download CSV**. Put the file in the organization's private Drive. It contains people's names, so do not share it publicly. You can open it in a spreadsheet, but it does not restore the ledger by itself.
 2. **Check the keep-awake job.** On GitHub, open the ledger repository, then **Actions**, then **Keep database awake**. The latest run should have a green check and be from the last few days.
    - If you see a notice that the workflow is disabled, select **Enable workflow**.
    - Then select **Run workflow** to run it once.
@@ -99,4 +99,4 @@ Use **Edit**, or **Void** if it should not exist. Both ask for a reason and stay
 
 Give them the [README](README.md). They can try everything safely on their own computer, because the development version uses fake records. Every change sent to the `main` branch goes live automatically if its tests pass.
 
-If nobody can maintain the app any more, save a copy of the records and continue in Google Sheets. Nothing is lost by moving on.
+If nobody can maintain the app any more, download a backup and continue in Google Sheets. Nothing is lost by moving on.

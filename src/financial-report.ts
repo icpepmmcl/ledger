@@ -124,3 +124,23 @@ export function renderReport(report: FinancialReport, printedOn: string, logo = 
     <p class="print-report__note">${notes}</p>
     <div class="print-report__signatures"><p>Prepared by</p><p>Audited by</p></div>`;
 }
+
+// Planned for Phase 3: nothing in the app opens the report yet.
+export async function printReport(html: string, title: string): Promise<void> {
+  document.querySelector(".print-report")?.remove();
+  const page = document.createElement("section");
+  page.className = "print-report";
+  page.innerHTML = html;
+  document.body.append(page);
+  // The logo must be ready before the print window opens; without it the report is still complete.
+  await page.querySelector("img")?.decode().catch(() => undefined);
+  if (!page.isConnected) return;
+  // Browsers suggest the page title as the PDF's filename.
+  const previousTitle = document.title;
+  document.title = title;
+  window.addEventListener("afterprint", () => {
+    page.remove();
+    document.title = previousTitle;
+  }, { once: true });
+  window.print();
+}
