@@ -940,10 +940,6 @@ input:disabled {
   gap: 0.75rem;
 }
 
-.tx-item__actions .tx-receipt-button {
-  margin-left: auto;
-}
-
 .tx-receipt-button {
   display: inline-flex;
   align-items: center;

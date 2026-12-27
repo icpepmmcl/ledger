@@ -887,6 +887,11 @@ export class Dashboard {
                                 </span>
                               </button>
                             </div>
+                            ${this.receiptsEnabled && t.hasReceipt ? `
+                              <div class="tx-item__actions">
+                                <button type="button" class="tx-receipt-button" data-receipt-action="view" data-transaction-id="${escapeHtml(t.id)}">${RECEIPT_LINK_ICON}<span>View receipt</span></button>
+                              </div>
+                            ` : ""}
                           </div>
                           <div class="tx-item__details">
                             <p class="tx-item__amount ${t.type}">${formatTransactionAmount(t.type, t.amount)}</p>
@@ -896,11 +901,6 @@ export class Dashboard {
                           </div>
                         </div>
                         ${renderTransactionVoid(t)}
-                        ${this.receiptsEnabled && t.hasReceipt ? `
-                          <div class="tx-item__actions">
-                            <button type="button" class="tx-receipt-button" data-receipt-action="view" data-transaction-id="${escapeHtml(t.id)}">${RECEIPT_LINK_ICON}<span>View receipt</span></button>
-                          </div>
-                        ` : ""}
                         <div class="tx-item__history">
                           ${renderTransactionHistory(t)}
                         </div>
