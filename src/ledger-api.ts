@@ -17,6 +17,8 @@ export type LedgerSnapshot = {
   collectionGoalsOptional?: boolean;
   collectionLifecycleEnabled?: boolean;
   collectionMembersEnabled?: boolean;
+  collectionOpenAmountsEnabled?: boolean;
+  collectionExpensesEnabled?: boolean;
   collections?: Collection[];
   officerPosition?: string;
   wallets: Wallet[];
@@ -190,6 +192,12 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
   if (data.collectionMembersEnabled !== undefined && typeof data.collectionMembersEnabled !== "boolean") {
     throw new Error("The ledger response contains invalid collection people capability.");
   }
+  if (data.collectionOpenAmountsEnabled !== undefined && typeof data.collectionOpenAmountsEnabled !== "boolean") {
+    throw new Error("The ledger response contains invalid open amount capability.");
+  }
+  if (data.collectionExpensesEnabled !== undefined && typeof data.collectionExpensesEnabled !== "boolean") {
+    throw new Error("The ledger response contains invalid collection expense capability.");
+  }
   if (data.officerPosition !== undefined && data.officerPosition !== null &&
       (typeof data.officerPosition !== "string" || !data.officerPosition.trim())) {
     throw new Error("The ledger response contains an invalid officer position.");
@@ -212,8 +220,8 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
       }
       const members = entry.members.map((value) => {
         const member = object(value);
-        const goal = amount(member.goal);
-        if (goal <= 0) throw new Error("The ledger response contains an invalid person amount.");
+        const goal = member.goal === null && data.collectionOpenAmountsEnabled === true ? null : amount(member.goal);
+        if (goal !== null && goal <= 0) throw new Error("The ledger response contains an invalid person amount.");
         return { id: text(member.id), name: text(member.name), goal };
       });
       if (new Set(members.map((member) => member.id)).size !== members.length) {
@@ -272,7 +280,8 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
     if (entry.note !== undefined && entry.note !== null) transaction.note = text(entry.note);
     if (entry.collectionId !== undefined && entry.collectionId !== null) {
       transaction.collectionId = text(entry.collectionId);
-      if (transaction.type !== "income" || !collectionIds.has(transaction.collectionId)) {
+      const linkable = transaction.type === "income" || (transaction.type === "expense" && data.collectionExpensesEnabled === true);
+      if (!linkable || !collectionIds.has(transaction.collectionId)) {
         throw new Error("The ledger response references an invalid collection.");
       }
     }
@@ -323,7 +332,9 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
     categoryEditsEnabled: data.categoryEditsEnabled === true, titleEditsEnabled: data.titleEditsEnabled === true,
     dateEditsEnabled: data.dateEditsEnabled === true, collectionsEnabled: data.collectionsEnabled === true,
     collectionGoalsOptional: data.collectionGoalsOptional === true, collectionLifecycleEnabled: data.collectionLifecycleEnabled === true,
-    collectionMembersEnabled: data.collectionMembersEnabled === true, collections, notesEnabled: data.notesEnabled === true,
+    collectionMembersEnabled: data.collectionMembersEnabled === true,
+    collectionOpenAmountsEnabled: data.collectionOpenAmountsEnabled === true,
+    collectionExpensesEnabled: data.collectionExpensesEnabled === true, collections, notesEnabled: data.notesEnabled === true,
     ...(typeof data.officerPosition === "string" ? { officerPosition: data.officerPosition } : {}), wallets, transactions,
   };
 }

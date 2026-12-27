@@ -183,14 +183,15 @@ export function renderSearchPicker(id: string, placeholder: string): string {
   return `
     <div class="account-position" id="${id}-picker">
       <input id="${id}" type="text" role="combobox" aria-autocomplete="list" aria-controls="${id}-list"
-        aria-expanded="false" autocomplete="off" placeholder="${escapeHtml(placeholder)}" />
+        aria-expanded="false" autocomplete="off" maxlength="100" placeholder="${escapeHtml(placeholder)}" />
       <div class="account-position__list" id="${id}-list" role="listbox" aria-labelledby="${id}-label" hidden></div>
     </div>`;
 }
 
-/** A type-to-filter picker that only yields listed values, so typos cannot be saved. */
+/** A type-to-filter picker. value() only yields listed values; text() is what is typed, for new entries. */
 export function setupSearchPicker(root: HTMLElement, id: string): {
   value: () => string;
+  text: () => string;
   setValue: (value: string) => void;
   setOptions: (options: { value: string; label: string }[]) => void;
   close: () => void;
@@ -289,5 +290,5 @@ export function setupSearchPicker(root: HTMLElement, id: string): {
     options = [...list.querySelectorAll<HTMLElement>("[role=option]")];
     setValue("");
   };
-  return { value: () => selected, setValue, setOptions, close, focus: () => input.focus() };
+  return { value: () => selected, text: () => input.value.trim(), setValue, setOptions, close, focus: () => input.focus() };
 }

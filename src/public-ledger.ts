@@ -1,6 +1,7 @@
 import { escapeHtml } from "./accounts.ts";
 import { animateDisclosures } from "./disclosure.ts";
 import type { PublicLedger, PublicTransaction } from "./public-ledger-data.ts";
+import { renderFigures } from "./collections.ts";
 import { formatDateLabel, ledgerToday, monthDates, monthIndex, monthLabel } from "./transaction-calendar.ts";
 import { formatTransactionAmount } from "./transaction-history.ts";
 
@@ -10,6 +11,12 @@ const CHEVRON = '<svg class="tx-date-chevron" viewBox="0 0 24 24" fill="none" st
 
 const peso = (value: number): string => `₱${value.toLocaleString()}`;
 const monthOf = (date: string): number => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1;
+
+// A collection's box shows what came in less the expenses linked to it.
+function groupNet(transactions: readonly PublicTransaction[]): string {
+  const net = (Math.round(sum(transactions) * 100) - 2 * Math.round(sum(transactions, "expense") * 100)) / 100;
+  return `${net < 0 ? "−" : ""}${peso(Math.abs(net))}`;
+}
 
 function sum(transactions: readonly PublicTransaction[], type?: PublicTransaction["type"]): number {
   return transactions.reduce((total, t) => total + (t.voided || (type && t.type !== type) ? 0 : Math.round(t.amount * 100)), 0) / 100;
@@ -61,7 +68,7 @@ function renderDate(date: string, transactions: readonly PublicTransaction[]): s
           <div class="tx-group" role="group" aria-label="${escapeHtml(run[0].collection!)} collection">
             <div class="tx-group__header">
               <span class="tx-group__title">In ${escapeHtml(run[0].collection!)} collection</span>
-              <span class="tx-group__summary"><span class="tx-group__total">${peso(sum(run))}</span></span>
+              <span class="tx-group__summary"><span class="tx-group__total">${groupNet(run)}</span></span>
             </div>
             <div class="tx-group__body">${run.map(renderRow).join("")}</div>
           </div>`).join("")}
@@ -69,17 +76,15 @@ function renderDate(date: string, transactions: readonly PublicTransaction[]): s
     </details>`;
 }
 
-function renderCollectionCard({ title, total, target }: PublicLedger["collections"][number]): string {
-  const reached = target !== null && Math.round(total * 100) >= Math.round(target * 100);
+function renderCollectionCard({ title, total, spent, target }: PublicLedger["collections"][number]): string {
+  const over = target === null ? 0 : (Math.round(total * 100) - Math.round(target * 100)) / 100;
   return `
     <article class="collection-card">
-      <div class="collection-card__status"><span>${reached ? "Goal reached" : "Ongoing"}</span></div>
+      <div class="collection-card__status"><span>${target !== null && over >= 0 ? "Goal reached" : "Ongoing"}</span></div>
       <div class="collection-card__header"><h3>${escapeHtml(title)}</h3></div>
-      <div class="collection-card__totals${target === null ? " collection-card__totals--no-goal" : ""}">
-        <span>Collected <strong>${peso(total)}</strong></span>
-        <span>Goal <strong>${target === null ? "No goal" : peso(target)}</strong></span>
-      </div>
-      ${target ? `<div class="collection-card__progress" role="progressbar" aria-label="${escapeHtml(title)} progress" aria-valuemin="0" aria-valuemax="${target}" aria-valuenow="${Math.min(total, target)}"><span style="width: ${Math.min(100, total / target * 100)}%"></span></div>` : ""}
+      ${renderFigures(total, spent)}
+      ${target ? `<div class="collection-card__progress" role="progressbar" aria-label="${escapeHtml(title)} progress" aria-valuemin="0" aria-valuemax="${target}" aria-valuenow="${Math.min(total, target)}"><span style="width: ${Math.min(100, total / target * 100)}%"></span></div>
+      <p class="collection-card__remaining">${over > 0 ? `${peso(over)} above goal` : `${peso(-over || 0)} needed`} · Goal ${peso(target)}</p>` : ""}
     </article>`;
 }
 

@@ -4,7 +4,7 @@ import { LedgerRequestError, type Ledger, type LedgerAction, type LedgerSnapshot
 import { EARLIEST_LEDGER_DATE, ledgerToday, monthDates, monthIndex } from "./transaction-calendar.ts";
 import type { Transaction } from "./transaction-history.ts";
 import { createInitialBalanceTransactions, createTransaction, editTransaction, editTransactionDate, editTransactionNote, editTransactionTitle, type TransactionInput } from "./transactions.ts";
-import { memberAssignmentError, membersError, membersGoal, type CollectionMember } from "./collections.ts";
+import { findMember, isOpenCollection, memberAssignmentError, membersError, membersGoal, type Collection, type CollectionMember } from "./collections.ts";
 import { MAX_RECEIPT_BYTES, RECEIPT_TYPES, RECEIPT_UPLOAD_ERROR, receiptFilename, receiptType } from "./receipt-validation.ts";
 
 export const mockCatalog: Catalog = {
@@ -106,6 +106,21 @@ export function withPublicSamples(snapshot: LedgerSnapshot): LedgerSnapshot {
   };
 }
 
+// A typed name joins a collection without set amounts, unless that person is already listed.
+function resolveMember(collection: Collection, payload: Record<string, unknown>): string {
+  const name = typeof payload.memberName === "string" ? payload.memberName.trim() : "";
+  if (!name) return typeof payload.memberId === "string" ? payload.memberId : "";
+  const members = collection.members ?? [];
+  const existing = findMember(members, name);
+  if (existing) return existing.id;
+  if (!isOpenCollection(collection)) return fail("Select a person in this collection.");
+  const added = { id: crypto.randomUUID(), name, goal: null };
+  const problem = membersError([...members, added], true);
+  if (problem) return fail(problem);
+  collection.members = [...members, added];
+  return added.id;
+}
+
 export class MockLedger implements Ledger {
   private snapshot: LedgerSnapshot;
   private readonly requests = new Map<string, { signature: string; snapshot: LedgerSnapshot }>();
@@ -123,7 +138,7 @@ export class MockLedger implements Ledger {
     });
     this.snapshot = {
       canWrite: true, voidEnabled: true, receiptsEnabled: true, transactionReceiptCreationEnabled: true,
-      categoryEditsEnabled: true, titleEditsEnabled: true, dateEditsEnabled: true, notesEnabled: true, collectionsEnabled: true, collectionGoalsOptional: true, collectionLifecycleEnabled: true, collectionMembersEnabled: true, collections: [], officerPosition: "Mock officer", wallets: [wallet],
+      categoryEditsEnabled: true, titleEditsEnabled: true, dateEditsEnabled: true, notesEnabled: true, collectionsEnabled: true, collectionGoalsOptional: true, collectionLifecycleEnabled: true, collectionMembersEnabled: true, collectionOpenAmountsEnabled: true, collectionExpensesEnabled: true, collections: [], officerPosition: "Mock officer", wallets: [wallet],
       transactions: [...openingTransactions([{ ...wallet, balance: 900 }], openingDate), sampleIncome],
     };
   }
@@ -229,10 +244,10 @@ export class MockLedger implements Ledger {
           }
           return {
             id: member.id === undefined ? crypto.randomUUID() : text(member.id),
-            name: text(member.name).trim(), goal: number(member.goal),
+            name: text(member.name).trim(), goal: member.goal === null ? null : number(member.goal),
           };
         });
-        const problem = membersError(members);
+        const problem = membersError(members, true);
         if (problem) return fail(problem);
         if (new Set(members.map((member) => member.id)).size !== members.length) {
           return fail("The mock request contains invalid people.");
@@ -240,7 +255,8 @@ export class MockLedger implements Ledger {
       }
       const acceptsSponsors = members.length > 0 &&
         (typeof payload.acceptsSponsors === "boolean" ? payload.acceptsSponsors : existing?.acceptsSponsors === true);
-      const target = members.length ? membersGoal(members) : payload.target === null ? null : number(payload.target);
+      const target = members.some((member) => member.goal !== null) ? membersGoal(members)
+        : payload.target === null ? null : number(payload.target);
       if (title.length > 200 || (target !== null && (target <= 0 || !Number.isSafeInteger(Math.round(target * 100)) ||
           Math.abs(target * 100 - Math.round(target * 100)) > 0.000001))) {
         return fail("Enter a title and a valid target greater than zero.");
@@ -293,14 +309,15 @@ export class MockLedger implements Ledger {
       }
     } else if (action === "set_transaction_collection") {
       const transaction = next.transactions.find((entry) => entry.id === payload.transactionId);
-      if (!transaction || transaction.type !== "income" || transaction.void) return fail("Select an active income transaction.");
+      if (!transaction || transaction.type === "transfer" || transaction.void) return fail("Select an active income or expense transaction.");
       if ((transaction.collectionId ?? "") !== payload.expectedCollectionId) return fail("The transaction changed. Refresh it before linking.");
       const collectionId = typeof payload.collectionId === "string" ? payload.collectionId : "";
       const target = next.collections!.find((item) => item.id === collectionId && !item.archived);
       if (collectionId && !target) return fail("Select an active collection.");
-      const memberId = collectionId && typeof payload.memberId === "string" ? payload.memberId : "";
+      const income = transaction.type === "income";
       if ((transaction.collectionMemberId ?? "") !== (payload.expectedMemberId ?? "")) return fail("The transaction changed. Refresh it before linking.");
-      const problem = target ? memberAssignmentError(target, memberId) : null;
+      const memberId = target && income ? resolveMember(target, payload) : "";
+      const problem = target && income ? memberAssignmentError(target, memberId) : null;
       if (problem) return fail(problem);
       if ((transaction.collectionId ?? "") === collectionId && (transaction.collectionMemberId ?? "") === memberId) {
         return fail("Choose a different collection or person.");
@@ -330,14 +347,13 @@ export class MockLedger implements Ledger {
       const result = createTransaction(next.wallets, next.transactions, input);
       if (result.error !== undefined) return fail(result.error);
       const collectionId = action === "create_collected_income" ? text(payload.collectionId) : "";
-      if (collectionId && (type !== "income" || !next.collections!.some((item) => item.id === collectionId && !item.archived))) {
-        return fail("Select an active collection for the income.");
-      }
-      const memberId = collectionId && typeof payload.memberId === "string" ? payload.memberId : "";
-      if (collectionId) {
-        const problem = memberAssignmentError(next.collections!.find((item) => item.id === collectionId)!, memberId);
+      const linked = next.collections!.find((item) => item.id === collectionId && !item.archived);
+      if (collectionId && (type === "transfer" || !linked)) return fail("Select an active collection.");
+      const memberId = linked && type === "income" ? resolveMember(linked, payload) : "";
+      if (linked) {
+        const problem = type === "income" ? memberAssignmentError(linked, memberId) : null;
         if (problem) return fail(problem);
-        next.collections!.find((item) => item.id === collectionId)!.editHistory.push({
+        linked.editHistory.push({
           description: `Linked ${result.transaction.description}`, createdAt: new Date().toISOString(),
           createdByPosition: "Mock officer",
         });

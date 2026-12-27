@@ -26,15 +26,15 @@ export function isGroupRun(run: TransactionRun): boolean {
   return run.collectionId !== null;
 }
 
-// Voided transactions are counted but do not add to the total.
-export function groupSummary(transactions: readonly Transaction[]): { count: number; total: number } {
+// Voided transactions are counted but do not add to the total. Linked expenses are taken off it.
+export function groupSummary(transactions: readonly Transaction[]): { count: number; total: number; hasExpense: boolean } {
   const cents = transactions.reduce(
-    (sum, transaction) => sum + (transaction.void ? 0 : Math.round(transaction.amount * 100)),
+    (sum, transaction) => sum + (transaction.void ? 0 : (transaction.type === "expense" ? -1 : 1) * Math.round(transaction.amount * 100)),
     0,
   );
-  return { count: transactions.length, total: cents / 100 };
+  return { count: transactions.length, total: cents / 100, hasExpense: transactions.some((transaction) => transaction.type === "expense") };
 }
 
-export function groupCountLabel(count: number): string {
-  return `${count} payment${count === 1 ? "" : "s"}`;
+export function groupCountLabel(count: number, hasExpense = false): string {
+  return `${count} ${hasExpense ? "transaction" : "payment"}${count === 1 ? "" : "s"}`;
 }

@@ -3,9 +3,11 @@ import test from "node:test";
 import { isMockEnvironment, MockLedger } from "../src/mock-ledger.ts";
 import { ledgerToday, monthDates, monthIndex } from "../src/transaction-calendar.ts";
 import { MAX_RECEIPT_BYTES, receiptType } from "../src/receipt-validation.ts";
-import { collectionProjection, collectionTotal, memberTotal, membersError, parseMemberNames, renderCollection } from "../src/collections.ts";
+import { collectionProjection, collectionSpent, collectionTotal, memberTotal, membersError, parseMemberNames, renderCollection } from "../src/collections.ts";
 import { LedgerRequestError, type LedgerAction, type ReceiptInput } from "../src/ledger-api.ts";
 import { TransactionReceiptCreation } from "../src/transaction-receipt.ts";
+
+import { toPublicLedger } from "../src/public-ledger-data.ts";
 
 const today = ledgerToday();
 const date = monthDates(monthIndex(today), today)[0];
@@ -89,7 +91,7 @@ test("collections can add and remove goals without affecting the projection of o
   assert.equal(collection.target, null);
   assert.equal(collectionProjection([collection], snapshot.transactions, 1000), 1000);
   const card = renderCollection(collection, snapshot.transactions, true, 0);
-  assert.match(card, /No goal/);
+  assert.doesNotMatch(card, /No goal/);
   assert.doesNotMatch(card, /role="progressbar"|Goal reached|needed/);
   snapshot = await ledger.apply("add-goal", "edit_collection", {
     collectionId: collection.id, title: collection.title, target: 200, reason: "Set goal",
@@ -530,4 +532,71 @@ test("edits and removes a note with history", async () => {
   assert.equal(transaction.note, undefined);
   assert.deepEqual(transaction.editHistory.map((entry) => entry.noteValue), ["Paid at the booth", null]);
   await assert.rejects(edit("", ""), /different/);
+});
+
+const open = (name: string) => ({ name, goal: null });
+
+test("a collection without set amounts records what each person paid", async () => {
+  const ledger = new MockLedger();
+  let snapshot = await ledger.apply("open-create", "create_collection", { title: "Registration", target: null, members: [open("Ana"), open("Ben")] });
+  const collectionId = snapshot.collections![0].id;
+  assert.equal(snapshot.collections![0].target, null);
+  const pay = (id: string, amount: number, person: Record<string, string>) => ledger.apply(id, "create_collected_income", {
+    transactionId: id, date, type: "income", description: "Registration", amount, category: "Fees",
+    walletId: "mock-cash", toWalletId: "", collectionId, ...person,
+  });
+  await pay("p1", 350, { memberName: "Cara" });
+  await pay("p2", 350, { memberName: "  ana " });
+  snapshot = await pay("p3", 200, {});
+  const collection = snapshot.collections![0];
+  assert.deepEqual(collection.members!.map((member) => member.name), ["Ana", "Ben", "Cara"]);
+  assert.equal(collectionTotal(collection, snapshot.transactions), 900);
+  const card = renderCollection(collection, snapshot.transactions, false, 0);
+  assert.match(card, /3 paid/);
+  assert.match(card, /1 person × ₱200/);
+  assert.match(card, /2 people × ₱350/);
+  assert.doesNotMatch(card, />Ben</);
+  assert.doesNotMatch(card, /money-of/);
+});
+
+test("set amounts are all given or all left empty, and typed names need an open collection", async () => {
+  assert.match(membersError([{ name: "Ana", goal: 5 }, open("Ben")], true)!, /Give everyone an amount/);
+  assert.match(membersError([open("Ana")])!, /above zero/);
+  const ledger = new MockLedger();
+  const snapshot = await ledger.apply("set-create", "create_collection", { title: "Dues", target: null, members: [{ name: "Ana", goal: 50 }] });
+  await assert.rejects(ledger.apply("set-typed", "set_transaction_collection", {
+    transactionId: "mock-income", collectionId: snapshot.collections![0].id, expectedCollectionId: "", expectedMemberId: "",
+    memberName: "Zed", reason: "Paid",
+  }), /in this collection/);
+});
+
+test("linked expenses count as spent and leave the collected total and goal alone", async () => {
+  const ledger = new MockLedger();
+  let snapshot = await ledger.apply("spend-create", "create_collection", { title: "Party", target: 500 });
+  const collectionId = snapshot.collections![0].id;
+  await ledger.apply("spend-income", "set_transaction_collection", {
+    transactionId: "mock-income", collectionId, expectedCollectionId: "", reason: "Contribution",
+  });
+  snapshot = await ledger.apply("spend-new", "create_collected_income", {
+    transactionId: "food", date, type: "expense", description: "Food", amount: 30, category: "Supplies",
+    walletId: "mock-cash", toWalletId: "", collectionId,
+  });
+  const collection = snapshot.collections![0];
+  assert.equal(snapshot.wallets[0].balance, 970);
+  assert.equal(collectionTotal(collection, snapshot.transactions), 100);
+  assert.equal(collectionSpent(collection, snapshot.transactions), 30);
+  assert.equal(collectionProjection([collection], snapshot.transactions, 970), 1370);
+  assert.match(renderCollection(collection, snapshot.transactions, false, 0), /Net <strong>₱70</);
+  assert.deepEqual(toPublicLedger(snapshot).collections, [{ title: "Party", total: 100, spent: 30, target: 500 }]);
+});
+
+test("payments without names are grouped by amount, and a missing goal is not mentioned", () => {
+  const collection = { id: "reg", title: "Registration", target: null, editHistory: [] };
+  const paid = [350, 350, 200].map((amount, index) => ({ id: `n${index}`, date, type: "income" as const, amount,
+    initialAmount: amount, description: "Fee", editHistory: [], collectionId: "reg" }));
+  const card = renderCollection(collection, paid, false, 0);
+  assert.match(card, /3 paid/);
+  assert.match(card, /2 people × ₱350/);
+  assert.match(card, /1 person × ₱200/);
+  assert.doesNotMatch(card, /goal/i);
 });

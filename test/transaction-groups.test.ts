@@ -37,3 +37,10 @@ test("summarises a group without counting voided amounts in the total", () => {
   assert.equal(groupCountLabel(3), "3 payments");
   assert.deepEqual(groupByCollection([]), []);
 });
+
+test("a linked expense is taken off the group total", () => {
+  const spent: Transaction = { ...transaction("food", "party", 40), type: "expense" };
+  const summary = groupSummary([transaction("a", "party"), spent]);
+  assert.deepEqual(summary, { count: 2, total: 60, hasExpense: true });
+  assert.equal(groupCountLabel(summary.count, summary.hasExpense), "2 transactions");
+});

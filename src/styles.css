@@ -1347,16 +1347,11 @@ input:disabled {
   box-shadow: var(--shadow-card);
 }
 
-.collection-card__header,
-.collection-card__totals {
+.collection-card__header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-}
-
-.collection-card__totals--no-goal {
-  margin-bottom: 1rem;
 }
 
 .collection-card__header h3 {
@@ -1408,8 +1403,16 @@ input:disabled {
   outline-color: var(--color-white);
 }
 
+/* Collected, spent and net: three equal columns in their own box. */
 .collection-card__totals {
-  margin-top: 1.25rem;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 1.25rem 0 1rem;
+  padding: 0.75rem 0;
+  border: 1px solid var(--color-line);
+  border-radius: 0.75rem;
+  background: var(--color-surface-muted);
+  text-align: center;
   color: var(--color-muted);
   font-size: 0.95rem;
 }
@@ -1419,13 +1422,18 @@ input:disabled {
   margin-top: 0.15rem;
   color: var(--color-ink);
   font-family: var(--font-display);
-  font-size: 1.35rem;
+  font-size: clamp(1.05rem, 4.5vw, 1.35rem);
   font-weight: 400;
   overflow-wrap: anywhere;
 }
 
 .collection-card__totals > span {
   min-width: 0;
+  padding: 0 0.35rem;
+}
+
+.collection-card__totals > span + span {
+  border-left: 1px solid var(--color-line);
 }
 
 .collection-card__progress {
@@ -1571,6 +1579,55 @@ input:disabled {
 .collection-card__entries small {
   color: var(--color-muted);
   font-size: 0.8rem;
+}
+
+.collection-card__entries li > strong.collection-card__expense {
+  color: var(--color-ink);
+}
+
+/* People who paid the same amount share one row that opens to show the names. */
+.collection-card__entries li.collection-card__group {
+  display: block;
+}
+
+.collection-card__payers > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.collection-card__payers > summary::-webkit-details-marker {
+  display: none;
+}
+
+.collection-card__payers > summary svg {
+  width: 0.85rem;
+  height: 0.85rem;
+  color: var(--color-muted);
+  transition: transform 180ms ease;
+}
+
+.collection-card__payers[open] > summary svg {
+  transform: rotate(180deg);
+}
+
+.collection-card__payers[data-closing] > summary svg {
+  transform: rotate(0deg);
+}
+
+.collection-card__payers > summary .collection-card__person-amount {
+  margin-left: auto;
+}
+
+.collection-card__payers ul {
+  margin: 0;
+  padding: 0.5rem 0 0 0.9rem;
+  color: var(--color-muted);
+  font-size: 0.9rem;
+  list-style: none;
+  overflow-wrap: anywhere;
 }
 
 .transactions {

@@ -12,7 +12,7 @@ import { createPickerPopup, renderSearchPicker, renderTransactionPicker, setupSe
 import { matchesTransactionSearch, matchingSearchMonths } from "./transaction-search";
 import { createTransaction, editTransaction, editTransactionCategory, editTransactionDate, editTransactionNote, editTransactionTitle, expenseTransactionWallets, transactionCategories, transactionWallets } from "./transactions";
 import { MAX_RECEIPT_BYTES, RECEIPT_TYPES, RECEIPT_UPLOAD_ERROR } from "./receipt-validation";
-import { collectionProjection, membersError, membersGoal, parseMemberNames, renderCollection, type Collection, type CollectionMember } from "./collections";
+import { collectionProjection, findMember, isOpenCollection, membersError, membersGoal, parseMemberNames, renderCollection, type Collection, type CollectionMember } from "./collections";
 import { TransactionReceiptCreation } from "./transaction-receipt";
 import { groupByCollection, groupCountLabel, groupSummary, isGroupRun } from "./transaction-groups";
 
@@ -49,6 +49,7 @@ const OFFLINE_VIEW = "You are offline. The ledger may be out of date.";
 const EDIT_OPENERS = ".fab, .account-card__menu-toggle, .tx-date-add, #collection-add, .tx-item__swipe-action";
 // Picker value for sponsor income; member IDs are UUIDs, and requests send an empty ID instead.
 const SPONSOR = "sponsor";
+type SearchPicker = ReturnType<typeof setupSearchPicker>;
 
 function payerOptions(collection: Collection | undefined): { value: string; label: string }[] {
   if (!collection?.members?.length) return [];
@@ -56,6 +57,16 @@ function payerOptions(collection: Collection | undefined): { value: string; labe
     ...(collection.acceptsSponsors ? [{ value: SPONSOR, label: "Sponsor" }] : []),
     ...collection.members.map((member) => ({ value: member.id, label: member.name })),
   ];
+}
+
+// The person part of a request: a listed person, a sponsor (empty ID), or a newly typed name.
+function payerLink(picker: SearchPicker, members: readonly CollectionMember[]): { memberId?: string; memberName?: string } {
+  const value = picker.value();
+  if (value) return { memberId: value === SPONSOR ? "" : value };
+  const name = picker.text();
+  if (!name) return {};
+  const existing = findMember(members, name);
+  return existing ? { memberId: existing.id } : { memberName: name };
 }
 
 export class Dashboard {
@@ -66,6 +77,8 @@ export class Dashboard {
   private collectionGoalsOptional = false;
   private collectionLifecycleEnabled = false;
   private collectionMembersEnabled = false;
+  private collectionOpenAmountsEnabled = false;
+  private collectionExpensesEnabled = false;
   private totalSlide: "current" | "projected" = "current";
   private officerPosition: string | undefined;
   private cleanupDashboard: (() => void) | null = null;
@@ -104,6 +117,8 @@ export class Dashboard {
     this.collectionGoalsOptional = snapshot.collectionGoalsOptional === true;
     this.collectionLifecycleEnabled = snapshot.collectionLifecycleEnabled === true;
     this.collectionMembersEnabled = snapshot.collectionMembersEnabled === true;
+    this.collectionOpenAmountsEnabled = snapshot.collectionOpenAmountsEnabled === true;
+    this.collectionExpensesEnabled = snapshot.collectionExpensesEnabled === true;
     this.officerPosition = snapshot.officerPosition;
     this.canWrite = snapshot.canWrite;
     this.voidEnabled = snapshot.voidEnabled;
@@ -199,7 +214,9 @@ export class Dashboard {
           titleEditsEnabled: this.titleEditsEnabled, dateEditsEnabled: this.dateEditsEnabled, notesEnabled: this.notesEnabled,
           collectionsEnabled: this.collectionsEnabled, collectionGoalsOptional: this.collectionGoalsOptional,
           collectionLifecycleEnabled: this.collectionLifecycleEnabled,
-          collectionMembersEnabled: this.collectionMembersEnabled, collections: this.collections,
+          collectionMembersEnabled: this.collectionMembersEnabled,
+          collectionOpenAmountsEnabled: this.collectionOpenAmountsEnabled,
+          collectionExpensesEnabled: this.collectionExpensesEnabled, collections: this.collections,
           ...(this.officerPosition ? { officerPosition: this.officerPosition } : {}),
           wallets: this.wallets, transactions: this.transactions,
         })) return;
@@ -624,7 +641,7 @@ export class Dashboard {
                 <span aria-hidden="true">₱</span>
                 <input id="collection-target" type="number" inputmode="decimal" min="0.01" step="0.01" aria-label="Goal in PHP"${this.collectionGoalsOptional || this.collectionMembersEnabled ? "" : " required"} />
               </div>
-              ${this.collectionMembersEnabled ? '<span class="account-form__hint" id="collection-target-hint">Adding people in the next step sets the goal to their total.</span>' : ""}
+              ${this.collectionMembersEnabled ? `<span class="account-form__hint" id="collection-target-hint">Adding people${this.collectionOpenAmountsEnabled ? " with amounts" : ""} in the next step sets the goal to their total.</span>` : ""}
             </div>
             </div>
             ${this.collectionMembersEnabled ? `<div class="transaction-form__step" id="collection-people" hidden>
@@ -634,12 +651,13 @@ export class Dashboard {
                 <textarea id="collection-names" rows="4" placeholder="Juan Dela Cruz&#10;Maria Santos"></textarea>
               </div>
               <div class="account-form__field">
-                <label for="collection-each">Amount for each</label>
+                <label for="collection-each">Amount for each${this.collectionOpenAmountsEnabled ? ' <span class="form-optional">optional</span>' : ""}</label>
                 <div class="amount-input">
                   <span aria-hidden="true">₱</span>
                   <input id="collection-each" type="number" inputmode="decimal" min="0.01" step="0.01" aria-label="Amount for each person in PHP" />
                 </div>
               </div>
+              ${this.collectionOpenAmountsEnabled ? '<span class="account-form__hint">Leave the amount empty to just record what each person pays. You can also add names while recording payments.</span>' : ""}
               <button type="button" class="filter-chip collection-people__button" id="collection-add-people">Add people</button>
               <p class="account-form__hint" id="collection-people-total" aria-live="polite"></p>
               <div class="collection-people__rows" id="collection-rows"></div>
@@ -979,7 +997,7 @@ export class Dashboard {
                     <div class="tx-group" role="group" aria-label="${escapeHtml(collectionTitle)} collection">
                       <div class="tx-group__header">
                         <span class="tx-group__title">In ${escapeHtml(collectionTitle)} collection</span>
-                        <span class="tx-group__summary"><span class="tx-group__count">${groupCountLabel(summary.count)}</span><span class="tx-group__total">₱${summary.total.toLocaleString()}</span></span>
+                        <span class="tx-group__summary"><span class="tx-group__count">${groupCountLabel(summary.count, summary.hasExpense)}</span><span class="tx-group__total">${summary.total < 0 ? "−" : ""}₱${Math.abs(summary.total).toLocaleString()}</span></span>
                       </div>
                       <div class="tx-group__body">${cards}</div>
                     </div>`;
@@ -1520,7 +1538,9 @@ export class Dashboard {
     const updateTransactionType = (): void => {
       const transfer = transactionType === "transfer";
       const collectionField = this.root.querySelector<HTMLElement>("#transaction-collection-field");
-      if (collectionField) collectionField.hidden = transactionType !== "income";
+      if (collectionField) {
+        collectionField.hidden = transactionType === "transfer" || (transactionType === "expense" && !this.collectionExpensesEnabled);
+      }
       transactionCategoryField.hidden = transfer;
       transactionCategory.required = !transfer && !this.categoryEditsEnabled;
       transactionCategory.disabled = transfer;
@@ -1552,14 +1572,23 @@ export class Dashboard {
     const transactionMember = this.collectionMembersEnabled
       ? setupSearchPicker(transactionModal, "transaction-member") : null;
     const memberField = this.root.querySelector<HTMLElement>("#transaction-member-field");
+    const payerCollection = (): Collection | undefined => transactionType === "income"
+      ? this.collections.find((entry) => entry.id === transactionCollection?.value()) : undefined;
+    // Without set amounts the person can be typed in, listed or not, and may be left out.
+    const takesNewNames = (collection: Collection | undefined): boolean =>
+      this.collectionOpenAmountsEnabled && collection !== undefined && isOpenCollection(collection);
     const syncMemberField = (): void => {
       if (!transactionMember || !memberField) return;
-      const options = payerOptions(transactionType === "income"
-        ? this.collections.find((entry) => entry.id === transactionCollection?.value()) : undefined);
-      memberField.hidden = options.length === 0;
+      const collection = payerCollection();
+      const options = payerOptions(collection);
+      const open = takesNewNames(collection);
+      memberField.hidden = !open && options.length === 0;
+      memberField.querySelector("label")!.innerHTML = open ? 'Person <span class="form-optional">optional</span>' : "Person";
+      memberField.querySelector("input")!.placeholder = open ? "Search or type a new name" : "Search a name";
       transactionMember.setOptions(options);
     };
-    const memberMissing = (): boolean => Boolean(memberField && !memberField.hidden && !transactionMember?.value());
+    const memberMissing = (): boolean =>
+      Boolean(memberField && !memberField.hidden && !takesNewNames(payerCollection()) && !transactionMember?.value());
     const transactionCollection: ReturnType<typeof setupTransactionPicker> | null = this.collectionsEnabled
       ? setupTransactionPicker(transactionModal, "transaction-collection", "None", () => syncMemberField()) : null;
     transactionAmount.addEventListener("input", syncTransferWallets);
@@ -1756,9 +1785,10 @@ export class Dashboard {
         // Use the category as stored (matching existing capitalisation), not the raw text.
         const { id: _id, note, ...rawPayload } = input;
         const payload = { ...rawPayload, category: result.transaction.category ?? "", ...(note ? { note } : {}) };
-        const collectionId = transactionType === "income" ? transactionCollection?.value() : "";
-        const payer = memberField && !memberField.hidden ? transactionMember!.value() : "";
-        const link = { collectionId, ...(payer ? { memberId: payer === SPONSOR ? "" : payer } : {}) };
+        const collectionId = transactionType === "transfer" || (transactionType === "expense" && !this.collectionExpensesEnabled)
+          ? "" : transactionCollection?.value();
+        const link = { collectionId, ...(memberField && !memberField.hidden
+          ? payerLink(transactionMember!, payerCollection()?.members ?? []) : {}) };
         transactionCreation = new TransactionReceiptCreation(this.ledger,
           collectionId ? "create_collected_income" : "create_transaction",
           collectionId ? { ...payload, ...link } : payload, selectedTransactionReceipt);
@@ -2081,8 +2111,8 @@ export class Dashboard {
           const summary = groupSummary(shown);
           const groupCount = group.querySelector<HTMLElement>(".tx-group__count");
           const groupTotal = group.querySelector<HTMLElement>(".tx-group__total");
-          if (groupCount) groupCount.textContent = groupCountLabel(summary.count);
-          if (groupTotal) groupTotal.textContent = `₱${summary.total.toLocaleString()}`;
+          if (groupCount) groupCount.textContent = groupCountLabel(summary.count, summary.hasExpense);
+          if (groupTotal) groupTotal.textContent = `${summary.total < 0 ? "−" : ""}₱${Math.abs(summary.total).toLocaleString()}`;
         });
         const emptyDateMatches = !rawTerm && items.length === 0 && matchesDateRange;
         section.style.display =
@@ -2328,11 +2358,16 @@ const toggleType = (filter: string): void => {
       const linkMember = this.collectionMembersEnabled
         ? setupSearchPicker(linkModal, "collection-link-member") : null;
       const linkMemberField = this.root.querySelector<HTMLElement>("#collection-link-member-field");
+      const linkCollection = (): Collection | undefined => linkingTransaction?.type === "income"
+        ? this.collections.find((entry) => entry.id === linkSelect.value()) : undefined;
       const syncLinkMember = (): void => {
         if (!linkMember || !linkMemberField) return;
-        const collection = this.collections.find((entry) => entry.id === linkSelect.value());
+        const collection = linkCollection();
         const options = payerOptions(collection);
-        linkMemberField.hidden = options.length === 0;
+        const open = this.collectionOpenAmountsEnabled && collection !== undefined && isOpenCollection(collection);
+        linkMemberField.hidden = !open && options.length === 0;
+        linkMemberField.querySelector("label")!.innerHTML = open ? 'Person <span class="form-optional">optional</span>' : "Person";
+        linkMemberField.querySelector("input")!.placeholder = open ? "Search or type a new name" : "Search a name";
         linkMember.setOptions(options);
         if (collection && collection.id === linkingTransaction?.collectionId) {
           linkMember.setValue(linkingTransaction.collectionMemberId ?? SPONSOR);
@@ -2353,34 +2388,39 @@ const toggleType = (filter: string): void => {
       const next = this.root.querySelector<HTMLButtonElement>("#collection-submit");
       let step: 1 | 2 = 1;
       let typedTarget = "";
-      let hasPeople = false;
+      let goalFromPeople = false;
+      // An empty amount means "no set amount" once the backend accepts it.
+      const readGoal = (input: HTMLInputElement): number | null =>
+        this.collectionOpenAmountsEnabled && input.value === "" && !input.validity.badInput ? null : input.valueAsNumber;
       const readPeople = (): (Omit<CollectionMember, "id"> & { id?: string })[] =>
         [...rows?.querySelectorAll<HTMLElement>(".collection-people__row") ?? []].map((row) => ({
           ...(row.dataset.memberId ? { id: row.dataset.memberId } : {}),
           name: row.querySelector<HTMLInputElement>('input[type="text"]')!.value.trim(),
-          goal: row.querySelector<HTMLInputElement>('input[type="number"]')!.valueAsNumber,
+          goal: readGoal(row.querySelector<HTMLInputElement>('input[type="number"]')!),
         }));
       const syncPeople = (): void => {
         if (!rows) return;
         const people = readPeople();
         const total = membersGoal(people.map((person) => ({ goal: person.goal || 0 })));
-        // The goal follows the people while there are any, and returns to the typed value without them.
-        if (people.length && !hasPeople) typedTarget = collectionTarget.value;
-        if (people.length) collectionTarget.value = total ? String(total) : "";
-        else if (hasPeople) collectionTarget.value = typedTarget;
-        hasPeople = people.length > 0;
-        collectionTarget.readOnly = hasPeople;
-        this.root.querySelector<HTMLElement>("#collection-people-total")!.textContent = hasPeople
-          ? `${people.length} ${people.length === 1 ? "person" : "people"} · goal ₱${total.toLocaleString()}` : "";
-        sponsors!.disabled = !hasPeople;
-        next!.textContent = step === 1 ? "Next" : hasPeople || editingCollection ? "Save collection" : "Skip and save";
+        // The goal follows the people's amounts while there are any, and returns to the typed value without them.
+        const fromPeople = people.some((person) => person.goal !== null);
+        if (fromPeople && !goalFromPeople) typedTarget = collectionTarget.value;
+        if (fromPeople) collectionTarget.value = total ? String(total) : "";
+        else if (goalFromPeople) collectionTarget.value = typedTarget;
+        goalFromPeople = fromPeople;
+        collectionTarget.readOnly = fromPeople;
+        const count = `${people.length} ${people.length === 1 ? "person" : "people"}`;
+        this.root.querySelector<HTMLElement>("#collection-people-total")!.textContent = !people.length ? ""
+          : fromPeople ? `${count} · goal ₱${total.toLocaleString()}` : `${count} · no set amounts`;
+        sponsors!.disabled = !people.length;
+        next!.textContent = step === 1 ? "Next" : people.length || editingCollection ? "Save collection" : "Skip and save";
       };
-      const addPersonRow = (person: { id?: string; name: string; goal: number }): void => {
+      const addPersonRow = (person: { id?: string; name: string; goal: number | null }): void => {
         const row = document.createElement("div");
         row.className = "collection-people__row";
         if (person.id) row.dataset.memberId = person.id;
         row.innerHTML = `<input type="text" maxlength="100" aria-label="Name" value="${escapeHtml(person.name)}" />
-          <div class="amount-input"><span aria-hidden="true">₱</span><input type="number" inputmode="decimal" min="0.01" step="0.01" aria-label="Amount for ${escapeHtml(person.name)} in PHP" value="${person.goal}" /></div>
+          <div class="amount-input"><span aria-hidden="true">₱</span><input type="number" inputmode="decimal" min="0.01" step="0.01" aria-label="Amount for ${escapeHtml(person.name)} in PHP" value="${person.goal ?? ""}" /></div>
           <button class="account-form__remove-wallet" type="button" aria-label="Remove ${escapeHtml(person.name)}">×</button>`;
         const remove = row.querySelector("button")!;
         if (person.id && this.transactions.some((entry) => entry.collectionMemberId === person.id)) {
@@ -2417,8 +2457,8 @@ const toggleType = (filter: string): void => {
         sponsors.classList.toggle("active", allowed);
       });
       this.root.querySelector<HTMLButtonElement>("#collection-add-people")?.addEventListener("click", () => {
-        const added = parseMemberNames(names!.value).map((name) => ({ name, goal: each!.valueAsNumber }));
-        const problem = added.length ? membersError([...readPeople(), ...added]) : "Enter at least one name.";
+        const added = parseMemberNames(names!.value).map((name) => ({ name, goal: readGoal(each!) }));
+        const problem = added.length ? membersError([...readPeople(), ...added], this.collectionOpenAmountsEnabled) : "Enter at least one name.";
         if (problem) {
           showToast(problem, "error", collectionModal);
           return;
@@ -2437,7 +2477,7 @@ const toggleType = (filter: string): void => {
         this.root.querySelector<HTMLElement>("#collection-modal-title")!.textContent = collection ? "Edit collection" : "Add collection";
         if (rows) {
           rows.replaceChildren();
-          hasPeople = false;
+          goalFromPeople = false;
           typedTarget = "";
           collectionTarget.readOnly = false;
           collection?.members?.forEach(addPersonRow);
@@ -2524,13 +2564,14 @@ const toggleType = (filter: string): void => {
         }
         const people = readPeople();
         if (peopleStep) {
-          const problem = names!.value.trim() ? "Select Add people, or clear the list of names." : membersError(people);
+          const problem = names!.value.trim() ? "Select Add people, or clear the list of names."
+            : membersError(people, this.collectionOpenAmountsEnabled);
           if (problem) {
             showToast(problem, "error", collectionModal);
             return;
           }
         }
-        const target = people.length ? membersGoal(people)
+        const target = people.some((person) => person.goal !== null) ? membersGoal(people)
           : collectionTarget.value === "" && this.collectionGoalsOptional ? null : collectionTarget.valueAsNumber;
         if (!title || (target !== null && (!Number.isFinite(target) || target <= 0 ||
             !Number.isSafeInteger(Math.round(target * 100)) || Math.abs(target * 100 - Math.round(target * 100)) > 0.000001)) ||
@@ -2555,8 +2596,9 @@ const toggleType = (filter: string): void => {
       });
       const openCollectionLink = (transactionId: string): void => {
         linkingTransaction = this.transactions.find((entry) => entry.id === transactionId);
-        if (!linkingTransaction || linkingTransaction.type !== "income" || linkingTransaction.void) {
-          showToast("The income transaction could not be found.", "error");
+        if (!linkingTransaction || linkingTransaction.type === "transfer" || linkingTransaction.void ||
+            (linkingTransaction.type === "expense" && !this.collectionExpensesEnabled)) {
+          showToast("The transaction could not be found.", "error");
           return;
         }
         linkForm.reset();
@@ -2578,8 +2620,10 @@ const toggleType = (filter: string): void => {
           showToast("Enter a reason for the change.", "error", linkModal);
           return;
         }
-        const payer = linkMemberField && !linkMemberField.hidden ? linkMember!.value() : "";
-        if (linkMemberField && !linkMemberField.hidden && !payer) {
+        const collection = linkCollection();
+        const open = this.collectionOpenAmountsEnabled && collection !== undefined && isOpenCollection(collection);
+        const payer = linkMemberField && !linkMemberField.hidden ? payerLink(linkMember!, collection?.members ?? []) : {};
+        if (linkMemberField && !linkMemberField.hidden && !open && !linkMember!.value()) {
           showToast("Select a person from the list.", "error", linkModal);
           linkMember!.focus();
           return;
@@ -2587,7 +2631,7 @@ const toggleType = (filter: string): void => {
         if (!await this.save("set_transaction_collection", {
           transactionId: linkingTransaction.id, collectionId: linkSelect.value(),
           expectedCollectionId: linkingTransaction.collectionId ?? "", reason: linkReason.value.trim(),
-          ...(linkMember ? { memberId: payer === SPONSOR ? "" : payer,
+          ...(linkMember ? { memberId: "", ...payer,
             expectedMemberId: linkingTransaction.collectionMemberId ?? "" } : {}),
         }, linkForm, linkModal)) return;
         linkModal.close();
@@ -2954,9 +2998,9 @@ const toggleType = (filter: string): void => {
       actionCard = card;
       const collectionAction = this.root.querySelector<HTMLButtonElement>("#action-collection");
       if (collectionAction) {
-        collectionAction.hidden = transaction.type !== "income";
+        collectionAction.hidden = transaction.type === "transfer" || (transaction.type === "expense" && !this.collectionExpensesEnabled);
         collectionAction.querySelector("strong")!.textContent = transaction.collectionId ? "Change collection" : "Add to collection";
-        collectionAction.querySelector("small")!.textContent = transaction.collectionId ? "Change or unlink this income" : "Link this income to a collection";
+        collectionAction.querySelector("small")!.textContent = transaction.collectionId ? `Change or unlink this ${transaction.type}` : `Link this ${transaction.type} to a collection`;
       }
       this.root.querySelector<HTMLElement>("#transaction-actions-title")!.textContent = `Actions for ${transaction.description}`;
       actionsModal.showModal();
