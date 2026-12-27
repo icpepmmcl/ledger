@@ -1404,17 +1404,22 @@ input:disabled {
   outline-color: var(--color-white);
 }
 
-/* Collected, spent and net: one red card each, styled like a selected account card. */
+/* Collected, spent and net: one red card each, stacked so long amounts fit on one line. */
 .collection-card__totals {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
   margin: 1.25rem 0 1rem;
 }
 
 .collection-card__totals > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
   min-width: 0;
-  padding: 0.75rem 0.5rem;
+  padding: 0.65rem 0.85rem;
   border-radius: 0.9rem;
   background: linear-gradient(135deg, var(--color-red-light), var(--color-red-dark));
   box-shadow: var(--shadow-card);
@@ -1425,8 +1430,7 @@ input:disabled {
 }
 
 .collection-card__totals strong {
-  display: block;
-  margin-top: 0.5rem;
+  margin-left: auto;
   font-family: var(--font-display);
   font-size: clamp(1.05rem, 4.5vw, 1.6rem);
   font-weight: 400;
