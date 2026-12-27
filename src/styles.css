@@ -4892,8 +4892,21 @@ body.site-animate .account-card {
 
 /* Compact rows in a collection: the title has a fixed width, so the person and the category line up in columns. */
 .transactions__list[data-density="compact"] .tx-group .tx-item-shell:not(.is-expanded) .tx-item__desc {
-  flex: 0 0 min(9.5rem, 46%);
-  width: min(9.5rem, 46%);
+  flex: 0 0 min(9.5rem, 28cqi);
+  width: min(9.5rem, 28cqi);
+}
+
+/* With room to spare, the title runs to the middle and the person starts there. The width comes from the
+   collection, not the row, so a longer amount does not shift the column. */
+.transactions__list[data-density="compact"] .tx-group {
+  container: tx-group / inline-size;
+}
+
+@container tx-group (min-width: 36rem) {
+  .transactions__list[data-density="compact"] .tx-group .tx-item-shell:not(.is-expanded) .tx-item__desc {
+    flex-basis: 42cqi;
+    width: 42cqi;
+  }
 }
 
 .transactions__list[data-density="compact"] .tx-group .tx-item-shell:not(.is-expanded) .tx-item__member {
