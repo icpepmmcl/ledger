@@ -3414,17 +3414,16 @@ input:disabled {
   gap: 0.75rem;
 }
 
-/* Repeats the last recorded transaction: a second round button on the left, with its label. */
+/* Repeats the last recorded transaction: a second round button on the left, the size of the + one. */
 .repeat-fab {
   position: fixed;
   z-index: 49; /* under the actions menu's backdrop */
   bottom: 1rem;
   left: 1rem;
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
   padding: 0;
   border: 0;
+  border-radius: 50%;
   background: none;
   cursor: pointer;
 }
@@ -3441,20 +3440,8 @@ input:disabled {
 }
 
 .repeat-fab__icon svg {
-  width: 1.4rem;
-  height: 1.4rem;
-}
-
-.repeat-fab__label {
-  padding: 0.45rem 0.85rem;
-  border: 1px solid var(--color-line);
-  border-radius: 999px;
-  background: var(--color-surface);
-  color: var(--color-ink);
-  box-shadow: 0 4px 12px rgb(0 0 0 / 0.12);
-  font-family: var(--font-label);
-  font-size: 0.95rem;
-  white-space: nowrap;
+  width: 1.15rem;
+  height: 1.15rem;
 }
 
 .repeat-fab:focus-visible .repeat-fab__icon {
