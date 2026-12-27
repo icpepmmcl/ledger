@@ -5,6 +5,7 @@ import { recordsCsv, transactionsBetween } from "./records-export.ts";
 import { asset } from "./shared-ui.ts";
 import type { Transaction } from "./transaction-history.ts";
 
+// Planned for Phase 3 and not shown yet. To turn it on, add the button, the modal and setupRecords to the dashboard.
 export type RecordsData = { wallets: readonly Wallet[]; transactions: readonly Transaction[]; collections: readonly Collection[] };
 
 export function renderRecordsButton(): string {

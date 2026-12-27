@@ -24,7 +24,7 @@ For each account, check that the recovery email and phone belong to the organiza
 
 1. Finish recording transactions and receipts.
 2. Compare each wallet's balance with the real cash and account balances.
-3. Open **Records**. Download the spreadsheet and print the report, then have both officers sign the report.
+3. Save a copy of the records, as described in [Every month](#every-month).
 4. Hand over the three accounts and the officer logins.
 
 **Incoming officers**
@@ -37,7 +37,7 @@ For each account, check that the recovery email and phone belong to the organiza
 
 ## Every month
 
-1. **Save a copy of the records.** Open **Records**, select **Download**, and put the file in the organization's private Drive. It contains people's names, so do not share it publicly. You can read this copy without the app, but it cannot restore the database by itself.
+1. **Save a copy of the records.** In Supabase, open **Table Editor**, then `ledger_transactions`, and export it as CSV. Do the same for `ledger_wallets`, `ledger_collections`, `ledger_collection_members` and `ledger_collection_transactions`. Put the files in the organization's private Drive. They contain people's names, so do not share them publicly. You can open these copies in a spreadsheet, but they do not restore the ledger by themselves.
 2. **Check the keep-awake job.** On GitHub, open the ledger repository, then **Actions**, then **Keep database awake**. The latest run should have a green check and be from the last few days.
    - If you see a notice that the workflow is disabled, select **Enable workflow**.
    - Then select **Run workflow** to run it once.
@@ -99,4 +99,4 @@ Use **Edit**, or **Void** if it should not exist. Both ask for a reason and stay
 
 Give them the [README](README.md). They can try everything safely on their own computer, because the development version uses fake records. Every change sent to the `main` branch goes live automatically if its tests pass.
 
-If nobody can maintain the app any more, download the spreadsheet and keep the records in Google Sheets. Nothing is lost by moving on.
+If nobody can maintain the app any more, save a copy of the records and continue in Google Sheets. Nothing is lost by moving on.

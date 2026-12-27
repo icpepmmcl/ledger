@@ -10,7 +10,7 @@ What Supabase needs to run the ledger, kept here so it can be rebuilt. The app d
 
 ## Rebuild
 
-Only needed if the Supabase project is lost. This restores the structure, not the records, so keep the monthly downloads from [HANDOVER.md](../HANDOVER.md).
+Only needed if the Supabase project is lost. This restores the structure, not the records, so keep the monthly copies described in [HANDOVER.md](../HANDOVER.md).
 
 1. Create a new Supabase project. Turn off public sign-ups and anonymous sign-ins.
 2. Run `schema.sql` in the SQL Editor.

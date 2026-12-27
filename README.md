@@ -14,7 +14,6 @@ A financial ledger for ICpEP-MMCL officers, built with TypeScript, Vite, and Sup
 - Group income in collections, track progress toward goals (overall and per person), and preview the potential grand total.
 - Keep open dashboards updated through Supabase Realtime.
 - Lock editing while the device is offline, and refresh when the connection returns.
-- Download the records as a spreadsheet, or print a financial report for any period.
 - Let officers change their own password.
 
 All signed-in officers can view the detailed ledger and receipts. Only authorized editors can make changes. Visitors who are not signed in see a view-only ledger: the grand total, wallet balances, collections and transactions, without member names, officer positions or receipts. It reads from the `public_ledger()` database function, which must exist in Supabase.
@@ -42,7 +41,14 @@ Made the ledger faster to use, open to members, and easier to pass on.
 - **Receipts:** required for new transactions, camera upload on phones, and a preview with details, previous and next, and rotate.
 - **Everyday use:** compact rows, repeat last action, full-balance transfers, a better phone layout, and an offline lock.
 - **Transparency:** a public view-only page without names or receipts.
-- **Handover:** spreadsheet download, printable report, password changes in the app, a job that keeps the database awake, a handover guide, and a copy of the backend in this repository.
+- **Handover:** password changes in the app, a job that keeps the database awake, a handover guide, and a copy of the backend in this repository.
+
+### Phase 3: Reporting and yearly closing (planned)
+
+Not available in the app yet.
+
+- **Reporting:** a printable financial report and a spreadsheet download for any period. The code is in `src/records.ts`, but the dashboard does not show it.
+- **Close the year:** at officer turnover, confirm the balances, save a snapshot and lock the year. Mistakes found later are corrected with a new transaction in the current year.
 
 ## Getting started
 
@@ -78,7 +84,6 @@ Mock testing does not verify the real database, permissions, Drive integration, 
 - Transactions show as one-line rows; click or tap a row to expand it, which closes the one that was open (keyboard focus also opens a row). Back-to-back payments to the same collection are grouped under one header showing the collection, payment count, and total.
 - Income can exceed a goal. The collection shows the excess, while the actual income remains in the ledger and balance. Use the grand-total card's controls to view the projected total when at least one active collection has a goal. It adds remaining goals to the current grand total, excludes archived collections and collections without goals, and assumes no other balance changes. It is an estimate, not a balance.
 
-- **Records**, beside **Collapse all**, covers the dates you choose. **Download** saves a CSV spreadsheet of every transaction, voided ones included and marked; it contains people's names. **Print report** shows opening and closing balances, income and expenses by category, wallets, and collections, without voided entries; choose "Save as PDF" in the print window to keep a copy. Neither one replaces a database backup.
 - **Change password**, beside your position at the top, needs the current password and signs out every other device using that login. It sends no email. A forgotten password must be reset by the Supabase administrator; see the [handover guide](HANDOVER.md).
 
 Receipts accept JPEG, PNG, or WebP files up to 10 MB. Uploads use the transaction ID as their filename, with an extension matching the file type. Replacements can share a filename; their retained versions are separate files. Files are served through the signed-in ledger, without public Drive sharing.
