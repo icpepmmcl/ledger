@@ -9,6 +9,7 @@ import { asset, GRADIENT_URL, renderSocialLinks } from "./shared-ui";
 import { EARLIEST_LEDGER_DATE, firstAvailableMonth, formatDateLabel, ledgerToday, millisecondsUntilLedgerTomorrow, monthDates, monthIndex, monthLabel, rangeDates, transactionDateBounds } from "./transaction-calendar";
 import { formatTransactionAmount, RECEIPT_LINK_ICON, renderTransactionHistory, renderTransactionVoid, type Transaction } from "./transaction-history";
 import { createPickerPopup, renderSearchPicker, renderTransactionPicker, setupSearchPicker, setupTransactionPicker } from "./transaction-picker";
+import { ReceiptCache, receiptTransactions, setupReceiptViewer } from "./receipt-viewer";
 import { matchesTransactionSearch, matchingSearchMonths } from "./transaction-search";
 import { createTransaction, editTransaction, editTransactionCategory, editTransactionDate, editTransactionNote, editTransactionTitle, expenseTransactionWallets, transactionCategories, transactionWallets } from "./transactions";
 import { MAX_RECEIPT_BYTES, RECEIPT_TYPES, RECEIPT_UPLOAD_ERROR } from "./receipt-validation";
@@ -106,6 +107,8 @@ export class Dashboard {
   private cleanupSync: (() => void) | null = null;
   private captureViewState: (() => DashboardViewState) | null = null;
   private readonly requestIds = new Map<string, string>();
+  // Kept across redraws; a new sign-in makes a new dashboard, so it starts empty.
+  private readonly receiptCache = new ReceiptCache((id, versionId) => this.ledger.getReceipt(id, versionId));
 
   constructor(
     private readonly root: HTMLDivElement,
@@ -721,7 +724,13 @@ export class Dashboard {
         <dialog class="edit-modal receipt-modal" id="receipt-modal" aria-labelledby="receipt-modal-title">
           <div class="edit-modal__header"><h2 id="receipt-modal-title">Receipt</h2><button class="edit-modal__close" type="button" aria-label="Close receipt preview">×</button></div>
           <div class="receipt-preview">
-            <img id="receipt-preview-image" alt="" />
+            <div class="receipt-preview__stage"><img id="receipt-preview-image" alt="" /><span class="receipt-preview__loading" role="status">Loading receipt…</span></div>
+            <div class="receipt-preview__nav">
+              <button class="filter-chip" type="button" id="receipt-preview-previous">‹ Previous</button>
+              <span id="receipt-preview-position" aria-live="polite"></span>
+              <button class="filter-chip" type="button" id="receipt-preview-next">Next ›</button>
+            </div>
+            <dl class="transaction-summary receipt-preview__details" id="receipt-preview-details"></dl>
             <a class="button button--primary receipt-preview__download" id="receipt-preview-download">Download</a>
           </div>
         </dialog>
@@ -2766,6 +2775,31 @@ const toggleType = (filter: string): void => {
       });
     }
     const receiptModal = this.root.querySelector<HTMLDialogElement>("#receipt-modal")!;
+    const showReceiptError = (error: unknown): void => {
+      if (!(error instanceof LedgerRequestError)) console.error("Could not open the receipt.", error);
+      showToast(error instanceof LedgerRequestError ? error.message : "Could not open the receipt.", "error",
+        receiptModal.open ? receiptModal : undefined);
+    };
+    const receiptViewer = setupReceiptViewer(receiptModal, {
+      cache: this.receiptCache,
+      transactions: () => receiptTransactions(this.transactions),
+      onError: showReceiptError,
+      details: (transaction) => {
+        const collection = this.collections.find((entry) => entry.id === transaction.collectionId);
+        const rows: [string, string][] = [
+          ["Title", `${transaction.description}${transaction.void ? " (voided)" : ""}`],
+          ["Amount", formatTransactionAmount(transaction.type, transaction.amount)],
+          ["Date", formatDateLabel(transaction.date)],
+          [transaction.type === "transfer" ? "Wallets" : "Wallet", transaction.type === "transfer"
+            ? `${transaction.fromWallet ?? ""} to ${transaction.toWallet ?? ""}` : transaction.wallet ?? ""],
+          ["Category", transaction.category ?? ""],
+          ["Collection", collection?.title ?? ""],
+          ["Person", collection?.members?.find((member) => member.id === transaction.collectionMemberId)?.name ?? ""],
+          ["ID", transaction.id],
+        ];
+        return rows.filter(([, value]) => value);
+      },
+    });
     receiptModal.querySelector<HTMLButtonElement>(".edit-modal__close")!.addEventListener("click", () => receiptModal.close());
     receiptModal.addEventListener("click", (event) => { if (event.target === receiptModal) receiptModal.close(); });
     const voidModal = this.root.querySelector<HTMLDialogElement>("#void-modal")!;
@@ -3386,35 +3420,9 @@ const toggleType = (filter: string): void => {
             showToast("The transaction could not be found.", "error");
           } else if (receiptButton.dataset.receiptAction === "view") {
             receiptButton.disabled = true;
-            void this.ledger.getReceipt(transaction.id, receiptButton.dataset.receiptVersionId).then(async ({ blob, name }) => {
-              const url = URL.createObjectURL(blob);
-              const modal = this.root.querySelector<HTMLDialogElement>("#receipt-modal")!;
-              const image = modal.querySelector<HTMLImageElement>("#receipt-preview-image")!;
-              const download = modal.querySelector<HTMLAnchorElement>("#receipt-preview-download")!;
-              image.src = url;
-              image.alt = `Receipt for ${transaction.description}`;
-              download.href = url;
-              download.download = name;
-              // Decoded first, so the window opens at its final size.
-              try {
-                await image.decode();
-              } catch (error) {
-                URL.revokeObjectURL(url);
-                throw error;
-              }
-              if (!modal.isConnected || modal.open) {
-                URL.revokeObjectURL(url);
-                return;
-              }
-              modal.addEventListener("close", () => {
-                image.removeAttribute("src");
-                URL.revokeObjectURL(url);
-              }, { once: true });
-              modal.showModal();
-            }).catch((error: unknown) => {
-              if (!(error instanceof LedgerRequestError)) console.error("Could not open the receipt.", error);
-              showToast(error instanceof LedgerRequestError ? error.message : "Could not open the receipt.", "error");
-            }).finally(() => { receiptButton.disabled = false; });
+            void receiptViewer.open(transaction, receiptButton.dataset.receiptVersionId)
+              .catch(showReceiptError)
+              .finally(() => { receiptButton.disabled = false; });
           }
           return;
         }

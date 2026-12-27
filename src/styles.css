@@ -2715,11 +2715,59 @@ input:disabled {
   padding: 1rem 1.25rem 1.25rem;
 }
 
+/* A fixed height, so the window keeps its size from one receipt to the next. */
+.receipt-preview__stage {
+  display: grid;
+  width: 100%;
+  height: min(38vh, 30rem);
+  place-items: center;
+}
+
+.receipt-preview__stage > * {
+  grid-area: 1 / 1;
+  min-height: 0;
+}
+
 .receipt-preview img {
-  max-width: 100%;
-  max-height: 65vh;
-  border-radius: 0.75rem;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
+  transition: opacity 180ms ease;
+}
+
+.receipt-preview__loading {
+  visibility: hidden;
+  color: var(--color-muted);
+}
+
+.receipt-modal.is-loading img {
+  opacity: 0;
+}
+
+.receipt-modal.is-loading .receipt-preview__loading {
+  visibility: visible;
+}
+
+.receipt-preview__nav {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.receipt-preview__nav[hidden] {
+  display: none;
+}
+
+.receipt-preview__nav button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.receipt-preview__details {
+  width: 100%;
+  margin: 0;
 }
 
 .receipt-preview__download {
