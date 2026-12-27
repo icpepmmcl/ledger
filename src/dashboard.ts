@@ -731,7 +731,10 @@ export class Dashboard {
               <button class="filter-chip" type="button" id="receipt-preview-next">Next ›</button>
             </div>
             <dl class="transaction-summary receipt-preview__details" id="receipt-preview-details"></dl>
-            <a class="button button--primary receipt-preview__download" id="receipt-preview-download">Download</a>
+            <div class="receipt-preview__actions">
+              <button class="button receipt-preview__rotate" type="button" id="receipt-preview-rotate">↻ Rotate</button>
+              <a class="button button--primary receipt-preview__download" id="receipt-preview-download">Download</a>
+            </div>
           </div>
         </dialog>
         <dialog class="edit-modal" id="void-modal" aria-labelledby="void-modal-title">

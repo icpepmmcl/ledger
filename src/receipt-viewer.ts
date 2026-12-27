@@ -75,10 +75,35 @@ export function setupReceiptViewer(modal: HTMLDialogElement, options: {
   let list: Transaction[] = [];
   let index = 0;
   let request = 0;
+  let turns = 0;
+
+  // Turns the picture and resizes it so that it still fits its box when sideways.
+  const fit = (): void => {
+    const { clientWidth: width, clientHeight: height, naturalWidth, naturalHeight } = image;
+    const sideways = turns % 2 !== 0 && naturalWidth > 0 && naturalHeight > 0;
+    const scale = sideways ? Math.min(width / naturalHeight, height / naturalWidth) /
+      Math.min(width / naturalWidth, height / naturalHeight) : 1;
+    image.style.transform = turns ? `rotate(${turns * 90}deg) scale(${scale})` : "";
+  };
+  // A different receipt starts upright, without spinning back.
+  const upright = (): void => {
+    turns = 0;
+    image.style.transition = "none";
+    image.style.transform = "";
+    void image.offsetWidth;
+    image.style.transition = "";
+  };
+  modal.querySelector<HTMLButtonElement>("#receipt-preview-rotate")!.addEventListener("click", () => {
+    if (modal.classList.contains("is-loading") || !url) return;
+    turns += 1;
+    fit();
+  });
+  window.addEventListener("resize", () => { if (modal.open) fit(); });
 
   const release = (): void => {
     if (url) URL.revokeObjectURL(url);
     url = "";
+    upright();
     image.removeAttribute("src");
     download.removeAttribute("href");
   };
