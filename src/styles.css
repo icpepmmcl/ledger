@@ -2697,6 +2697,26 @@ input:disabled {
   box-shadow: 0 24px 64px rgb(0 0 0 / 24%);
 }
 
+.receipt-preview {
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+  padding: 1rem 1.25rem 1.25rem;
+}
+
+.receipt-preview img {
+  max-width: 100%;
+  max-height: 65vh;
+  border-radius: 0.75rem;
+  object-fit: contain;
+}
+
+.receipt-preview__download {
+  width: 100%;
+  text-align: center;
+  text-decoration: none;
+}
+
 .edit-modal::backdrop {
   background: rgb(41 39 37 / 55%);
   backdrop-filter: blur(3px);

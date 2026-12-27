@@ -718,6 +718,13 @@ export class Dashboard {
             <button class="button button--primary" type="submit" id="collection-lifecycle-submit"></button>
           </form>
         </dialog>` : ""}
+        <dialog class="edit-modal receipt-modal" id="receipt-modal" aria-labelledby="receipt-modal-title">
+          <div class="edit-modal__header"><h2 id="receipt-modal-title">Receipt</h2><button class="edit-modal__close" type="button" aria-label="Close receipt preview">×</button></div>
+          <div class="receipt-preview">
+            <img id="receipt-preview-image" alt="" />
+            <a class="button button--primary receipt-preview__download" id="receipt-preview-download">Download</a>
+          </div>
+        </dialog>
         <dialog class="edit-modal" id="void-modal" aria-labelledby="void-modal-title">
           <div class="edit-modal__header">
             <h2 id="void-modal-title">Void transaction</h2>
@@ -2761,6 +2768,9 @@ const toggleType = (filter: string): void => {
         linkMember?.close();
       });
     }
+    const receiptModal = this.root.querySelector<HTMLDialogElement>("#receipt-modal")!;
+    receiptModal.querySelector<HTMLButtonElement>(".edit-modal__close")!.addEventListener("click", () => receiptModal.close());
+    receiptModal.addEventListener("click", (event) => { if (event.target === receiptModal) receiptModal.close(); });
     const voidModal = this.root.querySelector<HTMLDialogElement>("#void-modal")!;
     const voidForm = this.root.querySelector<HTMLFormElement>("#void-form")!;
     const voidAmount = this.root.querySelector<HTMLInputElement>("#void-amount")!;
@@ -3379,13 +3389,31 @@ const toggleType = (filter: string): void => {
             showToast("The transaction could not be found.", "error");
           } else if (receiptButton.dataset.receiptAction === "view") {
             receiptButton.disabled = true;
-            void this.ledger.getReceipt(transaction.id, receiptButton.dataset.receiptVersionId).then(({ blob, name }) => {
+            void this.ledger.getReceipt(transaction.id, receiptButton.dataset.receiptVersionId).then(async ({ blob, name }) => {
               const url = URL.createObjectURL(blob);
-              const anchor = document.createElement("a");
-              anchor.href = url;
-              anchor.download = name;
-              anchor.click();
-              window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+              const modal = this.root.querySelector<HTMLDialogElement>("#receipt-modal")!;
+              const image = modal.querySelector<HTMLImageElement>("#receipt-preview-image")!;
+              const download = modal.querySelector<HTMLAnchorElement>("#receipt-preview-download")!;
+              image.src = url;
+              image.alt = `Receipt for ${transaction.description}`;
+              download.href = url;
+              download.download = name;
+              // Decoded first, so the window opens at its final size.
+              try {
+                await image.decode();
+              } catch (error) {
+                URL.revokeObjectURL(url);
+                throw error;
+              }
+              if (!modal.isConnected || modal.open) {
+                URL.revokeObjectURL(url);
+                return;
+              }
+              modal.addEventListener("close", () => {
+                image.removeAttribute("src");
+                URL.revokeObjectURL(url);
+              }, { once: true });
+              modal.showModal();
             }).catch((error: unknown) => {
               if (!(error instanceof LedgerRequestError)) console.error("Could not open the receipt.", error);
               showToast(error instanceof LedgerRequestError ? error.message : "Could not open the receipt.", "error");
