@@ -1435,6 +1435,17 @@ input:disabled {
   overflow-wrap: anywhere;
 }
 
+/* An archived collection is grey throughout, matching its banner. */
+.collection-card--archived .collection-card__totals > span {
+  background: var(--color-line-strong);
+  color: var(--color-ink);
+  box-shadow: none;
+}
+
+.collection-card--archived .collection-card__progress span {
+  background: var(--color-line-strong);
+}
+
 .collection-card__progress {
   height: 0.5rem;
   margin-top: 0.75rem;
