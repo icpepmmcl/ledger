@@ -6,7 +6,6 @@ What Supabase needs to run the ledger, kept here so it can be rebuilt. The app d
 | --- | --- |
 | `schema.sql` | Database structure: tables, functions, triggers, access policies and permissions |
 | `functions/ledger-receipts/` | Receipt service, which stores and opens receipts in Google Drive |
-| `hardening.sql` | Extra protection for the records. **Not part of `schema.sql` until it has been run**; see below |
 | `export-schema.sql` | Read-only query that writes `schema.sql` from the live database |
 
 ## Rebuild
@@ -21,22 +20,18 @@ Only needed if the Supabase project is lost. This restores the structure, not th
 6. Deploy `ledger-receipts` as an Edge Function with JWT verification on, and set the secrets listed under **Google Drive receipts** in the [README](../README.md#google-drive-receipts).
 7. On GitHub, update the `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` secrets, then run the deploy workflow.
 
-## Protect the records
+## Protected records
 
-`hardening.sql` makes the history permanent, even for someone using the Table Editor by mistake: records cannot be deleted, histories cannot be rewritten, and a void is final. It also adds length limits, removes unused permissions and adds indexes. It does not change any record.
+The database keeps the history permanent, even for someone using the Table Editor by mistake: records cannot be deleted, histories cannot be rewritten, and a void is final. These rules are part of `schema.sql`.
 
-1. Save a backup first.
-2. Publish the current version of the app, which already keeps to the new length limits.
-3. In Supabase, open **SQL Editor**, paste all of `hardening.sql`, and run it. If it reports an error, nothing was applied.
-4. Record, edit and void a small test transaction in the app.
-5. Follow **Update the copy** below.
+Mistakes are corrected in the app, with an edit or a void. If a record is ever damaged and has to be repaired in the database, save a backup, drop the triggers `ledger_permanent`, `ledger_no_truncate` and `ledger_protect_transaction` from the table concerned, repair it, then create them again from `schema.sql`.
 
 ## Update the copy
 
 Do this after any change to the database or the receipt service.
 
 1. In Supabase, open **SQL Editor**, paste all of `export-schema.sql`, and run it.
-2. Download the result as CSV. Its one cell is the database structure; save it as `schema.sql` in this folder.
+2. Download the result as CSV and open it in a text editor, not a spreadsheet, which would cut it short. Delete the heading line and the quotation marks around the whole text, replace every `""` with `"`, then save it as `schema.sql` in this folder.
 3. Open **Edge Functions**, then `ledger-receipts`, and download its code into `functions/ledger-receipts/`.
 4. Before committing, check that there are no passwords, keys, email addresses or names. This repository is public.
 

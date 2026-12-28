@@ -746,6 +746,18 @@ end
 $function$
 ;
 
+CREATE OR REPLACE FUNCTION public.ledger_block_change()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+begin
+  raise exception 'Ledger records are permanent: % on % is not allowed.', lower(tg_op), tg_table_name
+    using errcode = '42501';
+end
+$function$
+;
+
 CREATE OR REPLACE FUNCTION public.ledger_collection_apply(p_request_id uuid, p_action text, p_payload jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1378,6 +1390,27 @@ AS $function$
 $function$
 ;
 
+CREATE OR REPLACE FUNCTION public.ledger_protect_transaction()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+begin
+  if old.voided_at is not null then
+    raise exception 'A voided transaction cannot be changed.' using errcode = '42501';
+  end if;
+  if (new.id, new.sequence, new.type, new.initial_amount, new.source_wallet_id, new.destination_wallet_id,
+      new.created_by, new.created_by_position, new.created_at)
+     is distinct from
+     (old.id, old.sequence, old.type, old.initial_amount, old.source_wallet_id, old.destination_wallet_id,
+      old.created_by, old.created_by_position, old.created_at) then
+    raise exception 'The original details of a transaction cannot be changed.' using errcode = '42501';
+  end if;
+  return new;
+end
+$function$
+;
+
 CREATE OR REPLACE FUNCTION public.ledger_receipt_context(p_transaction_id uuid, p_request_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1921,6 +1954,8 @@ alter table public.ledger_drive_object_ids add constraint ledger_drive_object_id
 
 alter table public.ledger_note_edits add constraint ledger_note_edits_pkey PRIMARY KEY (id);
 
+alter table public.ledger_note_edits add constraint ledger_note_edits_reason_length_check CHECK ((length(reason) <= 500));
+
 alter table public.ledger_officer_assignments add constraint ledger_officer_assignments_pkey PRIMARY KEY (user_id, position_id);
 
 alter table public.ledger_receipt_versions add constraint ledger_receipt_versions_pkey PRIMARY KEY (edit_id);
@@ -1934,6 +1969,8 @@ alter table public.ledger_transaction_edits add constraint ledger_transaction_ed
 alter table public.ledger_transaction_edits add constraint ledger_transaction_edits_positive_amount_check CHECK ((amount > (0)::numeric));
 
 alter table public.ledger_transaction_edits add constraint ledger_transaction_edits_reason_check CHECK ((length(btrim(reason)) > 0));
+
+alter table public.ledger_transaction_edits add constraint ledger_transaction_edits_reason_length_check CHECK ((length(reason) <= 550));
 
 alter table public.ledger_transaction_notes add constraint ledger_transaction_notes_note_check CHECK (((note IS NULL) OR ((length(note) >= 1) AND (length(note) <= 500))));
 
@@ -1954,6 +1991,8 @@ alter table public.ledger_transactions add constraint ledger_transactions_pkey P
 alter table public.ledger_transactions add constraint ledger_transactions_positive_amount_check CHECK ((amount > (0)::numeric));
 
 alter table public.ledger_transactions add constraint ledger_transactions_sequence_key UNIQUE (sequence);
+
+alter table public.ledger_transactions add constraint ledger_transactions_text_length_check CHECK (((length(description) <= 200) AND (length(category) <= 100) AND (length(void_reason) <= 500)));
 
 alter table public.ledger_transactions add constraint ledger_transactions_type_check CHECK ((type = ANY (ARRAY['income'::text, 'expense'::text, 'transfer'::text])));
 
@@ -2021,7 +2060,13 @@ alter table public.officer_position_accounts add constraint officer_position_acc
 
 alter table public.officer_position_accounts add constraint officer_position_accounts_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 
+CREATE INDEX ledger_collection_edits_collection ON public.ledger_collection_edits USING btree (collection_id, id);
+
+CREATE INDEX ledger_collection_transactions_collection ON public.ledger_collection_transactions USING btree (collection_id, member_id);
+
 CREATE INDEX ledger_note_edits_transaction_id_idx ON public.ledger_note_edits USING btree (transaction_id);
+
+CREATE INDEX ledger_receipt_versions_transaction ON public.ledger_receipt_versions USING btree (transaction_id);
 
 CREATE INDEX ledger_transaction_edits_transaction ON public.ledger_transaction_edits USING btree (transaction_id, id);
 
@@ -2033,7 +2078,57 @@ CREATE UNIQUE INDEX officer_positions_name_key ON public.officer_positions USING
 
 CREATE UNIQUE INDEX wallet_types_name_key ON public.wallet_types USING btree (lower(name));
 
+CREATE TRIGGER ledger_no_truncate BEFORE TRUNCATE ON public.ledger_collection_edits FOR EACH STATEMENT EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_permanent BEFORE DELETE OR UPDATE ON public.ledger_collection_edits FOR EACH ROW EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_no_truncate BEFORE TRUNCATE ON public.ledger_collection_members FOR EACH STATEMENT EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_no_truncate BEFORE TRUNCATE ON public.ledger_collection_transactions FOR EACH STATEMENT EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_no_truncate BEFORE TRUNCATE ON public.ledger_collections FOR EACH STATEMENT EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_permanent BEFORE DELETE ON public.ledger_collections FOR EACH ROW EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_no_truncate BEFORE TRUNCATE ON public.ledger_drive_object_ids FOR EACH STATEMENT EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_permanent BEFORE DELETE ON public.ledger_drive_object_ids FOR EACH ROW EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_no_truncate BEFORE TRUNCATE ON public.ledger_note_edits FOR EACH STATEMENT EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_permanent BEFORE DELETE OR UPDATE ON public.ledger_note_edits FOR EACH ROW EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_no_truncate BEFORE TRUNCATE ON public.ledger_receipt_versions FOR EACH STATEMENT EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_permanent BEFORE DELETE OR UPDATE ON public.ledger_receipt_versions FOR EACH ROW EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_no_truncate BEFORE TRUNCATE ON public.ledger_requests FOR EACH STATEMENT EXECUTE FUNCTION ledger_block_change();
+
 CREATE TRIGGER ledger_notify_realtime_change AFTER INSERT ON public.ledger_requests FOR EACH STATEMENT EXECUTE FUNCTION ledger_notify_realtime_change();
+
+CREATE TRIGGER ledger_permanent BEFORE DELETE OR UPDATE ON public.ledger_requests FOR EACH ROW EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_no_truncate BEFORE TRUNCATE ON public.ledger_transaction_edits FOR EACH STATEMENT EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_permanent BEFORE DELETE OR UPDATE ON public.ledger_transaction_edits FOR EACH ROW EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_no_truncate BEFORE TRUNCATE ON public.ledger_transaction_notes FOR EACH STATEMENT EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_permanent BEFORE DELETE ON public.ledger_transaction_notes FOR EACH ROW EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_no_truncate BEFORE TRUNCATE ON public.ledger_transaction_receipts FOR EACH STATEMENT EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_permanent BEFORE DELETE ON public.ledger_transaction_receipts FOR EACH ROW EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_no_truncate BEFORE TRUNCATE ON public.ledger_transactions FOR EACH STATEMENT EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_permanent BEFORE DELETE ON public.ledger_transactions FOR EACH ROW EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_protect_transaction BEFORE UPDATE ON public.ledger_transactions FOR EACH ROW EXECUTE FUNCTION ledger_protect_transaction();
+
+CREATE TRIGGER ledger_no_truncate BEFORE TRUNCATE ON public.ledger_wallets FOR EACH STATEMENT EXECUTE FUNCTION ledger_block_change();
+
+CREATE TRIGGER ledger_permanent BEFORE DELETE ON public.ledger_wallets FOR EACH ROW EXECUTE FUNCTION ledger_block_change();
 
 CREATE TRIGGER create_officer_position_account_placeholder AFTER INSERT ON public.officer_positions FOR EACH ROW EXECUTE FUNCTION create_officer_position_account_placeholder();
 
@@ -2113,6 +2208,8 @@ revoke all on function public.ledger_apply_before_notes(p_request_id uuid, p_act
 
 revoke all on function public.ledger_apply_before_title_edit(p_request_id uuid, p_action text, p_payload jsonb) from public, anon, authenticated, service_role;
 
+revoke all on function public.ledger_block_change() from public, anon, authenticated, service_role;
+
 revoke all on function public.ledger_collection_apply(p_request_id uuid, p_action text, p_payload jsonb) from public, anon, authenticated, service_role;
 
 revoke all on function public.ledger_collection_apply_before_lifecycle(p_request_id uuid, p_action text, p_payload jsonb) from public, anon, authenticated, service_role;
@@ -2150,6 +2247,8 @@ revoke all on table public.ledger_officer_assignments from public, anon, authent
 revoke all on function public.ledger_position(p_write boolean) from public, anon, authenticated, service_role;
 
 revoke all on function public.ledger_position_for_user(p_user uuid, p_write boolean) from public, anon, authenticated, service_role;
+
+revoke all on function public.ledger_protect_transaction() from public, anon, authenticated, service_role;
 
 revoke all on function public.ledger_receipt_context(p_transaction_id uuid, p_request_id uuid) from public, anon, authenticated, service_role;
 
@@ -2199,25 +2298,9 @@ revoke all on function public.rls_auto_enable() from public, anon, authenticated
 
 revoke all on table public.wallet_types from public, anon, authenticated, service_role;
 
-grant maintain on table public.facebook_feed to anon;
-
-grant references on table public.facebook_feed to anon;
-
 grant select on table public.facebook_feed to anon;
 
-grant trigger on table public.facebook_feed to anon;
-
-grant truncate on table public.facebook_feed to anon;
-
-grant maintain on table public.facebook_feed to authenticated;
-
-grant references on table public.facebook_feed to authenticated;
-
 grant select on table public.facebook_feed to authenticated;
-
-grant trigger on table public.facebook_feed to authenticated;
-
-grant truncate on table public.facebook_feed to authenticated;
 
 grant insert on table public.facebook_feed to service_role;
 
@@ -2251,22 +2334,6 @@ grant execute on function public.keep_alive() to anon;
 
 grant execute on function public.keep_alive() to authenticated;
 
-grant maintain on table public.keep_alive to anon;
-
-grant references on table public.keep_alive to anon;
-
-grant trigger on table public.keep_alive to anon;
-
-grant truncate on table public.keep_alive to anon;
-
-grant maintain on table public.keep_alive to authenticated;
-
-grant references on table public.keep_alive to authenticated;
-
-grant trigger on table public.keep_alive to authenticated;
-
-grant truncate on table public.keep_alive to authenticated;
-
 grant maintain on table public.keep_alive to service_role;
 
 grant references on table public.keep_alive to service_role;
@@ -2279,119 +2346,15 @@ grant execute on function public.ledger_apply(p_request_id uuid, p_action text, 
 
 grant execute on function public.ledger_collection_apply(p_request_id uuid, p_action text, p_payload jsonb) to authenticated;
 
-grant maintain on table public.ledger_collection_edits to service_role;
-
-grant references on table public.ledger_collection_edits to service_role;
-
-grant trigger on table public.ledger_collection_edits to service_role;
-
-grant truncate on table public.ledger_collection_edits to service_role;
-
-grant maintain on table public.ledger_collection_transactions to service_role;
-
-grant references on table public.ledger_collection_transactions to service_role;
-
-grant trigger on table public.ledger_collection_transactions to service_role;
-
-grant truncate on table public.ledger_collection_transactions to service_role;
-
-grant maintain on table public.ledger_collections to service_role;
-
-grant references on table public.ledger_collections to service_role;
-
-grant trigger on table public.ledger_collections to service_role;
-
-grant truncate on table public.ledger_collections to service_role;
-
 grant execute on function public.ledger_commit_receipt(p_request_id uuid, p_actor uuid, p_transaction_id uuid, p_file_id text, p_file_name text, p_mime_type text, p_signature text, p_reason text) to service_role;
-
-grant maintain on table public.ledger_drive_object_ids to service_role;
-
-grant references on table public.ledger_drive_object_ids to service_role;
-
-grant trigger on table public.ledger_drive_object_ids to service_role;
-
-grant truncate on table public.ledger_drive_object_ids to service_role;
-
-grant maintain on table public.ledger_note_edits to service_role;
-
-grant references on table public.ledger_note_edits to service_role;
-
-grant trigger on table public.ledger_note_edits to service_role;
-
-grant truncate on table public.ledger_note_edits to service_role;
-
-grant maintain on table public.ledger_officer_assignments to service_role;
-
-grant references on table public.ledger_officer_assignments to service_role;
-
-grant trigger on table public.ledger_officer_assignments to service_role;
-
-grant truncate on table public.ledger_officer_assignments to service_role;
 
 grant execute on function public.ledger_receipt_context(p_transaction_id uuid, p_request_id uuid) to authenticated;
 
 grant execute on function public.ledger_receipt_file(p_transaction_id uuid, p_edit_id text) to authenticated;
 
-grant maintain on table public.ledger_receipt_versions to service_role;
-
-grant references on table public.ledger_receipt_versions to service_role;
-
-grant trigger on table public.ledger_receipt_versions to service_role;
-
-grant truncate on table public.ledger_receipt_versions to service_role;
-
-grant maintain on table public.ledger_requests to service_role;
-
-grant references on table public.ledger_requests to service_role;
-
-grant trigger on table public.ledger_requests to service_role;
-
-grant truncate on table public.ledger_requests to service_role;
-
 grant execute on function public.ledger_reserve_drive_id(p_key text, p_drive_id text) to service_role;
 
 grant execute on function public.ledger_snapshot() to authenticated;
-
-grant maintain on table public.ledger_transaction_edits to service_role;
-
-grant references on table public.ledger_transaction_edits to service_role;
-
-grant trigger on table public.ledger_transaction_edits to service_role;
-
-grant truncate on table public.ledger_transaction_edits to service_role;
-
-grant maintain on table public.ledger_transaction_notes to service_role;
-
-grant references on table public.ledger_transaction_notes to service_role;
-
-grant trigger on table public.ledger_transaction_notes to service_role;
-
-grant truncate on table public.ledger_transaction_notes to service_role;
-
-grant maintain on table public.ledger_transaction_receipts to service_role;
-
-grant references on table public.ledger_transaction_receipts to service_role;
-
-grant trigger on table public.ledger_transaction_receipts to service_role;
-
-grant truncate on table public.ledger_transaction_receipts to service_role;
-
-grant maintain on table public.ledger_transactions to service_role;
-
-grant references on table public.ledger_transactions to service_role;
-
-grant trigger on table public.ledger_transactions to service_role;
-
-grant truncate on table public.ledger_transactions to service_role;
-
-grant maintain on table public.ledger_wallets to service_role;
-
-grant references on table public.ledger_wallets to service_role;
-
-grant trigger on table public.ledger_wallets to service_role;
-
-grant truncate on table public.ledger_wallets to service_role;
 
 grant maintain on table public.officer_position_accounts to service_role;
 
