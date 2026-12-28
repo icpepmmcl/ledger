@@ -395,7 +395,7 @@ export class SupabaseLedger {
     }
   }
 
-  // Flags come from their own function, which a database without flags.sql does not have.
+  // Flags come from their own function, which a database without the flags migration does not have.
   private async withFlags(snapshot: LedgerSnapshot, signal: AbortSignal): Promise<LedgerSnapshot> {
     const { data, error } = await this.client.rpc("ledger_flags").abortSignal(signal);
     if (error?.code === "PGRST202") return snapshot;

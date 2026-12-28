@@ -1,7 +1,5 @@
 -- Transaction flags: an officer's explanation that the printed report shows as a footnote.
--- Run once in the Supabase SQL Editor. It adds a table and two functions and changes no record. Running it again is safe.
-
-begin;
+-- Adds a table and two functions and changes no record. Running it again is safe.
 
 create table if not exists public.ledger_transaction_flags (
   transaction_id uuid primary key references public.ledger_transactions(id),
@@ -69,8 +67,6 @@ grant execute on function public.ledger_set_flag(uuid, text) to authenticated;
 drop trigger if exists ledger_notify_realtime_change on public.ledger_transaction_flags;
 create trigger ledger_notify_realtime_change after insert or update or delete on public.ledger_transaction_flags
   for each statement execute function public.ledger_notify_realtime_change();
-
-commit;
 
 -- Makes the new functions available to the app straight away.
 notify pgrst, 'reload schema';

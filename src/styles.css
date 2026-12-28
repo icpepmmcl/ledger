@@ -5656,3 +5656,65 @@ small,
     transition: none;
   }
 }
+
+/* ===== Progress overlay ===== */
+.progress-overlay[open] {
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+  padding: 1.5rem;
+  border: 0;
+  background: transparent;
+  color: var(--color-white);
+  text-align: center;
+  animation: modal-enter 220ms ease-out;
+}
+
+/* It takes the focus only so the page behind cannot be used; there is nothing to outline. */
+.progress-overlay:focus-visible {
+  outline: none;
+}
+
+.progress-overlay::backdrop {
+  background: rgb(0 0 0 / 0.72);
+  animation: modal-backdrop-enter 220ms ease-out;
+}
+
+.progress-overlay__spinner {
+  width: 3rem;
+  height: 3rem;
+  border: 3px solid rgb(255 255 255 / 0.25);
+  border-top-color: var(--color-white);
+  border-radius: 50%;
+  animation: progress-spin 800ms linear infinite;
+}
+
+.progress-overlay p {
+  margin: 0;
+}
+
+.progress-overlay__title {
+  font-size: 1.5rem;
+}
+
+.progress-overlay__detail {
+  font-family: var(--font-label);
+  opacity: 0.8;
+}
+
+@keyframes progress-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-overlay[open],
+  .progress-overlay::backdrop {
+    animation: none;
+  }
+
+  .progress-overlay__spinner {
+    animation-duration: 2.4s;
+  }
+}

@@ -2,10 +2,14 @@
 // an SVG, which cannot load anything by itself, so its styles, fonts and pictures travel inside it.
 import css from "./report.css?inline";
 import "./report.css";
+import { RECEIPTS_PER_PAGE, renderAppendixPage } from "./report-appendix.ts";
+import type { Transaction } from "./transaction-history.ts";
 import bona from "./assets/fonts/BonaNovaSC-Regular.ttf?url";
 import serif from "./assets/fonts/InstrumentSerif-Regular.ttf?url";
 
 const SIZE = 1920;
+// Phone photos are far larger than the space a receipt gets on the page.
+const RECEIPT_PIXELS = 1600;
 
 async function dataUrl(url: string): Promise<string> {
   const response = await fetch(url);
@@ -32,7 +36,11 @@ async function draw(html: string): Promise<HTMLCanvasElement[]> {
   const holder = document.createElement("div");
   holder.innerHTML = html;
   const styles = await fontFaces() + css;
-  for (const image of holder.querySelectorAll("img")) image.setAttribute("src", await dataUrl(image.getAttribute("src")!));
+  for (const image of holder.querySelectorAll("img")) {
+    const source = image.getAttribute("src")!;
+    // Receipts arrive ready; the content security policy would not let them be fetched again.
+    if (!source.startsWith("data:")) image.setAttribute("src", await dataUrl(source));
+  }
   const canvases: HTMLCanvasElement[] = [];
   for (const page of holder.children) {
     const markup = new XMLSerializer().serializeToString(page);
@@ -109,8 +117,54 @@ export function pdfOfImages(images: readonly Uint8Array[], pixels: number): Blob
   return new Blob(parts as BlobPart[], { type: "application/pdf" });
 }
 
-export async function savePdf(html: string, name: string): Promise<void> {
+async function shrink(blob: Blob): Promise<string> {
+  const bitmap = await createImageBitmap(blob);
+  const scale = Math.min(1, RECEIPT_PIXELS / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return canvas.toDataURL("image/jpeg", 0.85);
+}
+
+export type Receipts = {
+  entries: readonly Transaction[];
+  load: (transaction: Transaction) => Promise<Blob>;
+};
+
+const jpeg = async (canvas: HTMLCanvasElement): Promise<Uint8Array> =>
+  new Uint8Array(await (await toBlob(canvas, "image/jpeg")).arrayBuffer());
+
+/** The report, then its receipts from a new page. Returns how many receipts could not be loaded. */
+export async function savePdf(html: string, name: string, receipts: Receipts, progress: (text: string) => void): Promise<number> {
+  progress("Drawing the report");
   const images: Uint8Array[] = [];
-  for (const canvas of await draw(html)) images.push(new Uint8Array(await (await toBlob(canvas, "image/jpeg")).arrayBuffer()));
+  for (const canvas of await draw(html)) images.push(await jpeg(canvas));
+  const { entries } = receipts;
+  const pages = Math.ceil(entries.length / RECEIPTS_PER_PAGE);
+  let missing = 0;
+  // One page at a time, so only its receipts are held in memory.
+  for (let page = 0; page < pages; page += 1) {
+    const chosen = entries.slice(page * RECEIPTS_PER_PAGE, (page + 1) * RECEIPTS_PER_PAGE);
+    const ready: { transaction: Transaction; image: string | null }[] = [];
+    for (const [index, transaction] of chosen.entries()) {
+      progress(`Adding receipt ${page * RECEIPTS_PER_PAGE + index + 1} of ${entries.length}`);
+      try {
+        ready.push({ transaction, image: await shrink(await receipts.load(transaction)) });
+      } catch (error) {
+        console.error("Could not add a receipt to the report.", error);
+        missing += 1;
+        ready.push({ transaction, image: null });
+      }
+    }
+    const [canvas] = await draw(renderAppendixPage(ready, page + 1, pages));
+    images.push(await jpeg(canvas));
+  }
+  progress("Saving the file");
   download(pdfOfImages(images, SIZE), `${name}.pdf`);
+  return missing;
 }

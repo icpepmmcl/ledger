@@ -1,13 +1,21 @@
 # Backend copy
 
-What Supabase needs to run the ledger, kept here so it can be rebuilt. The app does not read this folder, and changing a file here does not change Supabase.
+What Supabase needs to run the ledger. The app does not read this folder, but Supabase's GitHub integration does: **a push to `main` can change the live database and receipt service.**
 
 | File | What it is |
 | --- | --- |
-| `schema.sql` | Database structure: tables, functions, triggers, access policies and permissions |
+| `config.toml` | What the integration deploys besides migrations |
+| `migrations/` | Database changes, applied to the live database when pushed |
+| `schema.sql` | Copy of the whole database structure, for rebuilding: tables, functions, triggers, access policies and permissions |
 | `functions/ledger-receipts/` | Receipt service, which stores and opens receipts in Google Drive |
-| `flags.sql` | Adds transaction flags. **Not part of `schema.sql` until it has been run**: paste all of it in the SQL Editor, run it, then follow **Update the copy** |
 | `export-schema.sql` | Read-only query that writes `schema.sql` from the live database |
+
+## Changing the backend
+
+- **Database:** add a new file to `migrations/`, named `YYYYMMDDHHMMSS_what_it_does.sql`, with a later time than the others. Never edit, rename or delete one that has been applied, and do not put `schema.sql` there. Then follow **Update the copy**.
+- **Receipt service:** edit it here. A change made in the Supabase dashboard is overwritten by the next deployment.
+
+In Supabase, under **Project Settings**, then **Integrations**, the GitHub connection needs working directory `.`, production branch `main` and **Deploy to production** turned on.
 
 ## Rebuild
 
@@ -29,11 +37,10 @@ Mistakes are corrected in the app, with an edit or a void. If a record is ever d
 
 ## Update the copy
 
-Do this after any change to the database or the receipt service.
+Do this after any change to the database.
 
 1. In Supabase, open **SQL Editor**, paste all of `export-schema.sql`, and run it.
 2. Download the result as CSV and open it in a text editor, not a spreadsheet, which would cut it short. Delete the heading line and the quotation marks around the whole text, replace every `""` with `"`, then save it as `schema.sql` in this folder.
-3. Open **Edge Functions**, then `ledger-receipts`, and download its code into `functions/ledger-receipts/`.
-4. Before committing, check that there are no passwords, keys, email addresses or names. This repository is public.
+3. Before committing, check that there are no passwords, keys, email addresses or names. This repository is public.
 
 The structure contains no transactions, officers or logins, and none of the rows in `officer_positions` and `wallet_types`.

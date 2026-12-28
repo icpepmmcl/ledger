@@ -3,6 +3,7 @@ import test from "node:test";
 import type { Wallet } from "../src/accounts.ts";
 import type { Collection } from "../src/collections.ts";
 import { buildReport, renderReport } from "../src/financial-report.ts";
+import { receiptEntries, renderAppendixPage } from "../src/report-appendix.ts";
 import { recordsCsv, transactionsBetween } from "../src/records-export.ts";
 import type { Transaction } from "../src/transaction-history.ts";
 
@@ -84,4 +85,14 @@ test("the spreadsheet keeps accents, quotes text and disarms formulas", () => {
   assert.equal(rows.length, 4);
   assert.equal(rows[1], '2026-09-02,Income,pay,Dues,350.00,Treasurer Cash,,,"Party, 2026",Niña,"Paid ""in full""",Yes,Active,,,2026-09-03 00:30,pay');
   assert.match(rows[3], /,'=SUM\(A1\),.*Voided,Typo/);
+});
+
+test("the appendix lists the period's receipts oldest first and says when one is missing", () => {
+  const all = [...transactions, entry("older", "2026-09-01", "expense", 5, { hasReceipt: true }),
+    entry("gone", "2026-09-05", "expense", 5, { hasReceipt: true, void: voided })];
+  const entries = receiptEntries(all, "2026-09-01", "2026-09-30");
+  assert.deepEqual(entries.map((item) => item.id), ["older", "pay"]);
+  const html = renderAppendixPage([{ transaction: { ...entries[0], description: "<b>" }, image: null }], 1, 1);
+  assert.match(html, /&lt;b&gt;/);
+  assert.match(html, /could not be loaded/);
 });

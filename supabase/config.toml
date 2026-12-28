@@ -1,0 +1,6 @@
+# Read by the Supabase GitHub integration. A push to main applies the new files in migrations/
+# and deploys the functions listed here. Sign-in and API settings stay as set in the dashboard.
+project_id = "ledger"
+
+[functions.ledger-receipts]
+verify_jwt = true

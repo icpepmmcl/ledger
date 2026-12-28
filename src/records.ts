@@ -4,6 +4,8 @@ import { buildReport, printReport, renderReport } from "./financial-report.ts";
 import { recordsCsv, transactionsBetween } from "./records-export.ts";
 import { formatAmount } from "./money.ts";
 import { showToast } from "./notifications.ts";
+import { showProgress } from "./progress-overlay.ts";
+import { receiptEntries } from "./report-appendix.ts";
 import { saveImage, savePdf } from "./report-export.ts";
 import { asset } from "./shared-ui.ts";
 import { longDate } from "./transaction-calendar.ts";
@@ -35,7 +37,7 @@ export function renderRecordsModal(): string {
             </fieldset>
             <p class="account-form__hint" id="records-flagged"></p>
             <label class="records__check"><input id="records-audited" type="checkbox" /> Already audited</label>
-            <p class="account-form__hint"><strong>Save report</strong> makes a one-page summary as a picture or a PDF. <strong>Download CSV</strong> saves every transaction in these dates, including people's names, so keep that file private.</p>
+            <p class="account-form__hint"><strong>Save report</strong> makes a one-page summary as a picture, or as a PDF with the receipts attached. <strong>Download CSV</strong> saves every transaction in these dates, including people's names, so keep that file private.</p>
             <p class="account-form__error" role="alert" hidden></p>
             <div class="receipt-preview__actions">
               <button class="button receipt-preview__rotate" type="button" id="records-download">Download CSV</button>
@@ -43,7 +45,7 @@ export function renderRecordsModal(): string {
                 <button class="button button--primary" type="button" id="records-save" aria-haspopup="menu" aria-expanded="false" aria-controls="records-menu">Save report</button>
                 <div class="records__menu" id="records-menu" role="menu" hidden>
                   <button type="button" role="menuitem" data-save="image">Image (PNG)<small>For posting and group chats</small></button>
-                  <button type="button" role="menuitem" data-save="pdf">PDF document<small>For filing and printing</small></button>
+                  <button type="button" role="menuitem" data-save="pdf">PDF document<small>With receipts. Share with care</small></button>
                 </div>
               </div>
             </div>
@@ -51,7 +53,13 @@ export function renderRecordsModal(): string {
         </dialog>`;
 }
 
-export function setupRecords(root: HTMLElement, data: () => RecordsData, today: () => string): void {
+export function setupRecords(
+  root: HTMLElement,
+  data: () => RecordsData,
+  today: () => string,
+  /** Fetches a transaction's receipt, or null where receipts are not available. */
+  receipt: ((transaction: Transaction) => Promise<Blob>) | null,
+): void {
   const modal = root.querySelector<HTMLDialogElement>("#records-modal")!;
   const from = modal.querySelector<HTMLInputElement>("#records-from")!;
   const to = modal.querySelector<HTMLInputElement>("#records-to")!;
@@ -162,19 +170,22 @@ export function setupRecords(root: HTMLElement, data: () => RecordsData, today: 
       audited: modal.querySelector<HTMLInputElement>("#records-audited")!.checked,
     }, { qr: asset("assets/ledger-qr.svg"), watermark: asset("assets/logo_cut_red.png") });
     const name = `financial-status-${dates.to}`;
-    saveButton.disabled = true;
-    saveButton.textContent = "Preparing…";
-    void (choice === "pdf" ? savePdf : saveImage)(html, name)
-      .then(() => modal.close())
+    const entries = receipt ? receiptEntries(transactions, dates.from, dates.to) : [];
+    modal.close();
+    const overlay = showProgress(choice === "pdf" ? "Preparing PDF…" : "Preparing image…");
+    const saving = choice === "pdf"
+      ? savePdf(html, name, { entries, load: receipt! }, overlay.detail)
+      : saveImage(html, name).then(() => 0);
+    void saving
+      .then((missing) => {
+        overlay.close();
+        if (missing) showToast(`Saved, but ${missing} ${missing === 1 ? "receipt" : "receipts"} could not be loaded. The PDF says which.`, "error");
+      })
       .catch(async (failure: unknown) => {
         console.error("Could not save the report.", failure);
-        modal.close();
-        showToast("Could not create the file. Use the print window to save it instead.", "error");
+        overlay.close();
+        showToast("Could not create the file. Use the print window to save the report, without receipts.", "error");
         await printReport(html, name);
-      })
-      .finally(() => {
-        saveButton.disabled = false;
-        saveButton.textContent = "Save report";
       });
   });
 }

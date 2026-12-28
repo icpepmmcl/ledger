@@ -2059,7 +2059,8 @@ export class Dashboard {
 
     const actualToday = (): string => monthDates(monthIndex(ledgerToday()), ledgerToday())[0];
     // A backup always covers the whole ledger, even while a past date is open.
-    setupRecords(this.root, () => ({ wallets: this.wallets, transactions: this.live.transactions, collections: this.live.collections ?? [] }), actualToday);
+    setupRecords(this.root, () => ({ wallets: this.wallets, transactions: this.live.transactions, collections: this.live.collections ?? [] }), actualToday,
+      this.receiptsEnabled ? async (transaction) => (await this.receiptCache.get(transaction)).blob : null);
     setupPastView(this.root, {
       date: this.pastDate,
       earliest: () => this.live.transactions.reduce((first, entry) => entry.date < first ? entry.date : first, EARLIEST_LEDGER_DATE),

@@ -13,7 +13,7 @@ const response = {
   }],
 };
 
-// What a database without flags.sql answers.
+// What a database without the flags migration answers.
 const noFlags = (): Response => new Response(JSON.stringify({ code: "PGRST202", message: "Could not find the function" }),
   { status: 404, headers: { "Content-Type": "application/json" } });
 
