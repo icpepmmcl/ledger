@@ -1,5 +1,6 @@
 import type { Wallet } from "./accounts.ts";
 import type { LedgerAction } from "./ledger-api.ts";
+import { formatAmount } from "./money.ts";
 import { longDate } from "./transaction-calendar.ts";
 import type { Transaction } from "./transaction-history.ts";
 
@@ -70,7 +71,7 @@ export function explainBalanceError(
   const shortfall = changed && firstShortfall(changed);
   const wallet = shortfall && wallets.find((entry) => entry.id === shortfall.walletId);
   if (!shortfall || !wallet) return message;
-  const amount = (Math.abs(shortfall.cents) / 100).toLocaleString();
+  const amount = formatAmount(Math.abs(shortfall.cents) / 100);
   return `This would leave ${wallet.position} ${wallet.type} at −₱${amount} on ${longDate(shortfall.date)}. ` +
     "Check the date and amount, or record any missing income first.";
 }

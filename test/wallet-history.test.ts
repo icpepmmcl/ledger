@@ -26,7 +26,7 @@ test("explains voids, larger amounts, new entries and transfers", () => {
   const explain = (action: Parameters<typeof explainBalanceError>[3], payload: Record<string, unknown>): string =>
     explainBalanceError(REFUSED, wallets, history, action, payload);
   assert.match(explain("void_transaction", { transactionId: "fees" }), /Cash at −₱800 on September 10/);
-  assert.match(explain("edit_transaction", { transactionId: "supplies", amount: 1000.5 }), /Cash at −₱0\.5 on September 10/);
+  assert.match(explain("edit_transaction", { transactionId: "supplies", amount: 1000.5 }), /Cash at −₱0\.50 on September 10/);
   assert.match(explain("create_transaction", { type: "expense", amount: 1, date: "2026-09-01", walletId: "cash" }), /−₱1 on September 1,/);
   assert.match(explain("create_transaction", { type: "transfer", amount: 5, date: "2026-09-06", walletId: "gcash", toWalletId: "cash" }),
     /Treasurer GCash at −₱5 on September 6/);

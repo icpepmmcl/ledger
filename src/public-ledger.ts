@@ -1,5 +1,6 @@
 import { escapeHtml } from "./accounts.ts";
 import { animateDisclosures } from "./disclosure.ts";
+import { formatAmount } from "./money.ts";
 import type { PublicLedger, PublicTransaction } from "./public-ledger-data.ts";
 import { renderFigures } from "./collections.ts";
 import { formatDateLabel, ledgerToday, monthDates, monthIndex, monthLabel } from "./transaction-calendar.ts";
@@ -9,7 +10,7 @@ const CONTACT_URL = "https://www.facebook.com/icpepmmcl";
 const FILTERS = [["all", "All"], ["income", "Income"], ["expense", "Expense"], ["transfer", "Transfer"]] as const;
 const CHEVRON = '<svg class="tx-date-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 
-const peso = (value: number): string => `₱${value.toLocaleString()}`;
+const peso = (value: number): string => `₱${formatAmount(value)}`;
 const monthOf = (date: string): number => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1;
 
 // A collection's box shows what came in less the expenses linked to it.

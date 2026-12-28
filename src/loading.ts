@@ -1,3 +1,4 @@
+import { formatAmount } from "./money";
 import { asset } from "./shared-ui";
 
 // Gives every digit the same width
@@ -6,9 +7,10 @@ export function tabular(text: string): string {
 }
 
 function money(value: number, target: number): string {
-  const amount = Number.isInteger(target)
-    ? Math.round(value).toLocaleString()
-    : value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // Whether centavos show depends on the final amount, so the width does not jump while counting.
+  const amount = Math.round(target * 100) % 100 === 0
+    ? formatAmount(Math.round(value))
+    : value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return tabular("₱" + amount);
 }
 
@@ -70,8 +72,13 @@ async function hideLoader(loader: HTMLElement, fadeMs = 700): Promise<void> {
 export async function startSite(initApp: () => Promise<void>): Promise<void> {
   const loader = document.getElementById("loading-screen");
   const isRefresh = performance.getEntriesByType("navigation").some((e) => (e as PerformanceNavigationTiming).type === "reload");
-  const firstVisit = !isRefresh && sessionStorage.getItem(LOADER_KEY) === null;
-  sessionStorage.setItem(LOADER_KEY, "true");
+  let firstVisit = !isRefresh;
+  try {
+    firstVisit &&= sessionStorage.getItem(LOADER_KEY) === null;
+    sessionStorage.setItem(LOADER_KEY, "true");
+  } catch {
+    // Browsers that block site storage still get the page, with the longer first-visit loader.
+  }
 
   // The page is built behind the loading screen
   const pageReady = initApp().catch((error: unknown) => console.error(error));

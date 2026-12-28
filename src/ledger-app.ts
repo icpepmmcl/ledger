@@ -79,7 +79,7 @@ export class LedgerApp {
   }
 
   private async loadPublicLedger(): Promise<PublicLedger> {
-    const { data, error } = await this.client.rpc("public_ledger");
+    const { data, error } = await this.client.rpc("public_ledger").abortSignal(AbortSignal.timeout(15_000));
     if (error) throw error;
     return parsePublicLedger(data);
   }

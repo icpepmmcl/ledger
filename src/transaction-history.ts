@@ -1,4 +1,5 @@
 import { escapeHtml } from "./accounts.ts";
+import { formatAmount } from "./money.ts";
 import { formatDateLabel } from "./transaction-calendar.ts";
 
 export type TransactionEdit = {
@@ -50,7 +51,12 @@ export type Transaction = {
 
 export function formatTransactionAmount(type: Transaction["type"], amount: number): string {
   const sign = type === "transfer" ? "⇄" : type === "income" ? "+" : "-";
-  return `${sign} ₱${amount.toLocaleString()}`;
+  return `${sign} ₱${formatAmount(amount)}`;
+}
+
+/** How many edits the database counts when it checks that a void is not based on old data. Note edits are kept apart there. */
+export function voidEditCount(transaction: Transaction): number {
+  return transaction.editHistory.filter((edit) => edit.kind !== "note").length;
 }
 
 export function transactionHistoryEntries(transaction: Transaction): TransactionEdit[] {
@@ -71,7 +77,7 @@ export function transactionHistoryEntries(transaction: Transaction): Transaction
 
 export function formatHistoryAmount(amount: number, initial: boolean): string {
   const sign = initial ? "" : amount > 0 ? "+ " : amount < 0 ? "- " : "";
-  return `${sign}₱${Math.abs(amount).toLocaleString()}`;
+  return `${sign}₱${formatAmount(Math.abs(amount))}`;
 }
 
 export const RECEIPT_LINK_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`;

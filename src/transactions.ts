@@ -222,6 +222,7 @@ export function createTransaction(
 ): { wallets: Wallet[]; transaction: Transaction; error?: never } | { error: string; wallets?: never; transaction?: never } {
   const description = input.description.trim();
   if (!description) return { error: "Enter a title." };
+  if (description.length > 200) return { error: "Enter a title up to 200 characters." };
   const note = input.note?.trim() ?? "";
   if (note.length > 500) return { error: "Enter a note up to 500 characters." };
   const cents = Math.round(input.amount * 100);

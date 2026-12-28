@@ -1,11 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml } from "./accounts";
 import { transitionWithLoader } from "./loading";
+import { formatAmount } from "./money";
 import { dismissErrorToasts, showToast } from "./notifications";
 import { renderPublicActivity } from "./public-ledger";
 import type { PublicLedger } from "./public-ledger-data";
 import { asset, GRADIENT_URL, renderSiteFooter, renderSiteHeader, renderSocialLinks } from "./shared-ui";
-import { signInWithUsername } from "./username-auth";
+import { signInErrorMessage, signInWithUsername } from "./username-auth";
 
 export function renderSignInGate(
   root: HTMLDivElement,
@@ -38,7 +39,6 @@ export function renderSignInGate(
   if (loadPublic) void showPublicLedger(root.querySelector<HTMLElement>(".public-card")!, loadPublic);
 }
 
-// The card is left empty if the ledger cannot be loaded, for example before the database function exists.
 async function showPublicLedger(card: HTMLElement, load: () => Promise<PublicLedger>): Promise<void> {
   try {
     const data = await load();
@@ -49,7 +49,7 @@ async function showPublicLedger(card: HTMLElement, load: () => Promise<PublicLed
       <div class="grand-total-card">
         <div class="grand-total-card__content">
           <div class="grand-total__label">Grand Total</div>
-          <p class="grand-total__amount">₱${total.toLocaleString()}</p>
+          <p class="grand-total__amount">₱${formatAmount(total)}</p>
         </div>
       </div>
       <div class="accounts__grid">
@@ -58,7 +58,7 @@ async function showPublicLedger(card: HTMLElement, load: () => Promise<PublicLed
             <span class="account-card__wallets">
               <span class="account-card__wallet">
                 <span class="account-card__name">${escapeHtml(wallet.type)}</span>
-                <span class="account-card__balance">₱${wallet.balance.toLocaleString()}</span>
+                <span class="account-card__balance">₱${formatAmount(wallet.balance)}</span>
               </span>
             </span>
           </div>`).join("")}
@@ -69,6 +69,21 @@ async function showPublicLedger(card: HTMLElement, load: () => Promise<PublicLed
     renderPublicActivity(card.querySelector<HTMLElement>(".public-activity")!, data);
   } catch (error) {
     console.error("Could not load the public ledger.", error);
+    if (!card.isConnected) return;
+    card.insertAdjacentHTML("beforeend", `
+      <div class="empty-state public-error" role="alert">
+        <p class="empty-state__title">Could not load the ledger</p>
+        <p class="empty-state__hint">Check your connection and try again.</p>
+        <button class="button button--primary empty-state__action" type="button">Try again</button>
+      </div>`);
+    const notice = card.querySelector<HTMLElement>(".public-error")!;
+    const retry = notice.querySelector<HTMLButtonElement>("button")!;
+    retry.addEventListener("click", async () => {
+      retry.disabled = true;
+      retry.textContent = "Loading…";
+      await showPublicLedger(card, load);
+      notice.remove();
+    });
   }
 }
 
@@ -176,9 +191,7 @@ export function renderLogin(
     try {
       const { error } = await signInWithUsername(client.auth, username, password);
       if (error) {
-        // Rejected credentials come back as 4xx; anything else is a connection or server problem.
-        const rejected = typeof error.status === "number" && error.status >= 400 && error.status < 500;
-        showToast(rejected ? "Wrong username or password" : "Could not sign in. Check your connection and try again.", "error");
+        showToast(signInErrorMessage(error.status), "error");
         setSubmitting(button, false);
       }
       // On success the session change switches to the dashboard, so the

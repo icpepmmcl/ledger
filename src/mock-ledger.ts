@@ -2,7 +2,7 @@ import { addAccountWallet, createAccount, type Wallet } from "./accounts.ts";
 import type { Catalog } from "./catalog.ts";
 import { LedgerRequestError, type Ledger, type LedgerAction, type LedgerSnapshot, type ReceiptInput } from "./ledger-api.ts";
 import { EARLIEST_LEDGER_DATE, ledgerToday, monthDates, monthIndex } from "./transaction-calendar.ts";
-import type { Transaction } from "./transaction-history.ts";
+import { voidEditCount, type Transaction } from "./transaction-history.ts";
 import { createInitialBalanceTransactions, createTransaction, editTransaction, editTransactionDate, editTransactionNote, editTransactionTitle, type TransactionInput } from "./transactions.ts";
 import { findMember, isOpenCollection, memberAssignmentError, membersError, membersGoal, type Collection, type CollectionMember } from "./collections.ts";
 import { MAX_RECEIPT_BYTES, RECEIPT_TYPES, RECEIPT_UPLOAD_ERROR, receiptFilename, receiptType } from "./receipt-validation.ts";
@@ -432,7 +432,7 @@ export class MockLedger implements Ledger {
       if (!transaction || transaction.void) return fail("The transaction was not found or is already voided.");
       const reason = text(payload.reason).trim();
       if (number(payload.expectedAmount) !== transaction.amount ||
-          number(payload.expectedEditCount) !== transaction.editHistory.length) {
+          number(payload.expectedEditCount) !== voidEditCount(transaction)) {
         return fail("The transaction changed. Refresh it before voiding.");
       }
       transaction.void = {

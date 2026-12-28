@@ -1,4 +1,5 @@
 import { escapeHtml } from "./accounts.ts";
+import { formatAmount } from "./money.ts";
 import type { Transaction } from "./transaction-history.ts";
 
 export type CollectionEdit = {
@@ -110,7 +111,7 @@ function renderPayers(collection: Collection, transactions: readonly Transaction
   if (!rows.length && !sponsored && !returned.length) return "";
   const groups = new Map<number, string[]>();
   for (const row of rows) groups.set(row.cents, [...groups.get(row.cents) ?? [], row.name]);
-  const figure = (cents: number): string => `<span class="money-figure">${cents < 0 ? "−" : ""}₱${(Math.abs(cents) / 100).toLocaleString()}</span>`;
+  const figure = (cents: number): string => `<span class="money-figure">${cents < 0 ? "−" : ""}₱${formatAmount(Math.abs(cents) / 100)}</span>`;
   const person = (label: string, cents: number): string => `<li class="collection-card__person">
             <span class="collection-card__person-name">${label}</span>
             <span class="collection-card__person-amount collection-card__person-amount--paid">${figure(cents)}</span>
@@ -118,7 +119,7 @@ function renderPayers(collection: Collection, transactions: readonly Transaction
   const group = (cents: number, names: string[]): string => {
     const listed = names.filter(Boolean);
     const missing = names.length - listed.length;
-    const label = `${peopleCount(names.length)} × ₱${(cents / 100).toLocaleString()}`;
+    const label = `${peopleCount(names.length)} × ₱${formatAmount(cents / 100)}`;
     if (!listed.length) return person(label, cents * names.length);
     if (names.length === 1) return person(escapeHtml(listed[0]), cents);
     return `<li class="collection-card__group">
@@ -138,7 +139,7 @@ function renderPayers(collection: Collection, transactions: readonly Transaction
           ${returned.map((row) => person(`Returned to ${escapeHtml(row.name)}`, row.cents)).join("")}
           ${sponsored > 0 ? `<li class="collection-card__person collection-card__person--other">
             <span class="collection-card__person-name">Sponsors</span>
-            <span class="collection-card__person-amount">₱${sponsored.toLocaleString()}</span>
+            <span class="collection-card__person-amount">₱${formatAmount(sponsored)}</span>
           </li>` : ""}
         </ul>
       </details>`;
@@ -158,12 +159,12 @@ function renderMembers(collection: Collection, transactions: readonly Transactio
         <ul class="collection-card__entries collection-card__people">
           ${rows.map((row) => `<li class="collection-card__person">
             <span class="collection-card__person-name">${escapeHtml(row.name)}</span>
-            <span class="collection-card__person-amount${Math.round(row.paid * 100) >= Math.round(row.goal * 100) ? " collection-card__person-amount--paid" : ""}"><span class="money-figure">₱${row.paid.toLocaleString()}</span><span class="money-of">of</span><span class="money-figure">₱${row.goal.toLocaleString()}</span></span>
+            <span class="collection-card__person-amount${Math.round(row.paid * 100) >= Math.round(row.goal * 100) ? " collection-card__person-amount--paid" : ""}"><span class="money-figure">₱${formatAmount(row.paid)}</span><span class="money-of">of</span><span class="money-figure">₱${formatAmount(row.goal)}</span></span>
             <div class="collection-card__progress" role="progressbar" aria-label="${escapeHtml(row.name)} progress" aria-valuemin="0" aria-valuemax="${row.goal}" aria-valuenow="${Math.min(row.paid, row.goal)}"><span style="width: ${Math.min(100, row.paid / row.goal * 100)}%"></span></div>
           </li>`).join("")}
           ${collection.acceptsSponsors || other > 0 ? `<li class="collection-card__person collection-card__person--other">
             <span class="collection-card__person-name">${collection.acceptsSponsors ? "Sponsors" : "Unassigned"}</span>
-            <span class="collection-card__person-amount">₱${other.toLocaleString()}</span>
+            <span class="collection-card__person-amount">₱${formatAmount(other)}</span>
           </li>` : ""}
         </ul>
       </details>`;
@@ -191,9 +192,9 @@ export function collectionProjection(collections: readonly Collection[], transac
 export function renderFigures(total: number, spent: number): string {
   const net = (Math.round(total * 100) - Math.round(spent * 100)) / 100;
   return `<div class="collection-card__totals">
-        <span>Collected <strong>₱${total.toLocaleString()}</strong></span>
-        <span>Spent <strong>₱${spent.toLocaleString()}</strong></span>
-        <span>Net <strong>${net < 0 ? "−" : ""}₱${Math.abs(net).toLocaleString()}</strong></span>
+        <span>Collected <strong>₱${formatAmount(total)}</strong></span>
+        <span>Spent <strong>₱${formatAmount(spent)}</strong></span>
+        <span>Net <strong>${net < 0 ? "−" : ""}₱${formatAmount(Math.abs(net))}</strong></span>
       </div>`;
 }
 
@@ -236,14 +237,14 @@ export function renderCollection(collection: Collection, transactions: readonly 
         aria-valuemin="0" aria-valuemax="${collection.target}" aria-valuenow="${Math.min(counted, collection.target)}">
         <span style="width: ${progress}%"></span>
       </div>
-      <p class="collection-card__remaining">${overage > 0 ? `₱${overage.toLocaleString()} above goal` : `₱${remaining.toLocaleString()} needed`} · Goal ₱${collection.target.toLocaleString()}</p>` : ""}</div>
+      <p class="collection-card__remaining">${overage > 0 ? `₱${formatAmount(overage)} above goal` : `₱${formatAmount(remaining)} needed`} · Goal ₱${formatAmount(collection.target)}</p>` : ""}</div>
       <div class="collection-card__lists">${renderMembers(collection, transactions)}
       <details class="collection-card__details">
         <summary><span>Transactions</span><span class="collection-card__count">${entries.length}</span>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
         </summary>
         <ul class="collection-card__entries">
-          ${entries.map((transaction) => `<li><span><strong>${escapeHtml(transaction.description)}${transaction.void ? " (voided)" : ""}</strong><small>${escapeHtml(payer(transaction))}<span class="collection-card__date">${escapeHtml(transaction.date)}</span></small></span><strong${transaction.type === "expense" && !transaction.void ? ' class="collection-card__expense"' : ""}>${transaction.void ? "Voided" : `${transaction.type === "expense" ? "−" : "+"} ₱${transaction.amount.toLocaleString()}`}</strong></li>`).join("") || "<li>No transactions yet.</li>"}
+          ${entries.map((transaction) => `<li><span><strong>${escapeHtml(transaction.description)}${transaction.void ? " (voided)" : ""}</strong><small>${escapeHtml(payer(transaction))}<span class="collection-card__date">${escapeHtml(transaction.date)}</span></small></span><strong${transaction.type === "expense" && !transaction.void ? ' class="collection-card__expense"' : ""}>${transaction.void ? "Voided" : `${transaction.type === "expense" ? "−" : "+"} ₱${formatAmount(transaction.amount)}`}</strong></li>`).join("") || "<li>No transactions yet.</li>"}
         </ul>
       </details>
       <details class="collection-card__details">

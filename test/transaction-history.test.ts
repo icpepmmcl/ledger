@@ -92,5 +92,5 @@ test("escapes edit reasons and computes decimal changes in cents", () => {
   });
   assert.ok(history.includes("&lt;img onerror=alert(1)&gt;"));
   assert.ok(!history.includes("<img"));
-  assert.deepEqual(historyAmounts(history), ["₱0.1", "+ ₱0.2"]);
+  assert.deepEqual(historyAmounts(history), ["₱0.10", "+ ₱0.20"]);
 });

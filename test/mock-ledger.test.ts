@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isMockEnvironment, MockLedger } from "../src/mock-ledger.ts";
+import { voidEditCount } from "../src/transaction-history.ts";
 import { ledgerToday, monthDates, monthIndex } from "../src/transaction-calendar.ts";
 import { MAX_RECEIPT_BYTES, receiptType } from "../src/receipt-validation.ts";
 import { collectionProjection, collectionSpent, collectionTotal, memberTotal, membersError, parseMemberNames, renderCollection } from "../src/collections.ts";
@@ -620,4 +621,20 @@ test("money returned to someone who overpaid comes off what they paid and off th
   assert.match(card, /₱0 needed/);
   assert.match(card, /Returned to Ana/);
   assert.deepEqual(toPublicLedger(snapshot).collections, [{ title: "Dues", total: 80, spent: 30, returned: 30, target: 50 }]);
+});
+
+// The database keeps note edits in their own table and does not count them when checking a void.
+test("voids a transaction whose note was edited", async () => {
+  const ledger = new MockLedger();
+  await ledger.apply("amount", "edit_transaction", { transactionId: "mock-income", amount: 90, reason: "Corrected" });
+  const snapshot = await ledger.apply("note", "edit_transaction", {
+    transactionId: "mock-income", note: "Paid late", expectedNote: "", reason: "Added detail",
+  });
+  const transaction = snapshot.transactions.find((entry) => entry.id === "mock-income")!;
+  assert.equal(transaction.editHistory.length, 2);
+  assert.equal(voidEditCount(transaction), 1);
+  const voided = await ledger.apply("void", "void_transaction", {
+    transactionId: transaction.id, reason: "Duplicate", expectedAmount: 90, expectedEditCount: voidEditCount(transaction),
+  });
+  assert.equal(voided.transactions.find((entry) => entry.id === "mock-income")?.void?.reason, "Duplicate");
 });

@@ -4,10 +4,11 @@ import { LedgerRequestError, type Ledger, type LedgerAction, type LedgerSnapshot
 import { animateDisclosures, setDisclosures } from "./disclosure";
 import { LedgerSync } from "./ledger-sync";
 import { prefersReducedMotion, tabular } from "./loading";
+import { formatAmount } from "./money";
 import { dismissToast, showToast } from "./notifications";
 import { asset, GRADIENT_URL, renderSocialLinks } from "./shared-ui";
 import { EARLIEST_LEDGER_DATE, firstAvailableMonth, formatDateLabel, ledgerToday, millisecondsUntilLedgerTomorrow, monthDates, monthIndex, monthLabel, parseLedgerDate, rangeDates, transactionDateBounds } from "./transaction-calendar";
-import { formatTransactionAmount, RECEIPT_LINK_ICON, renderTransactionHistory, renderTransactionVoid, type Transaction } from "./transaction-history";
+import { formatTransactionAmount, RECEIPT_LINK_ICON, renderTransactionHistory, renderTransactionVoid, voidEditCount, type Transaction } from "./transaction-history";
 import { createPickerPopup, renderSearchPicker, renderTransactionPicker, setupSearchPicker, setupTransactionPicker } from "./transaction-picker";
 import { ReceiptCache, receiptTransactions, setupReceiptViewer } from "./receipt-viewer";
 import { matchesTransactionSearch, matchingSearchMonths } from "./transaction-search";
@@ -342,7 +343,7 @@ export class Dashboard {
   }
 
   private renderDashboard(initialDate?: string, viewState?: DashboardViewState): void {
-    const grandTotal = this.wallets.reduce((sum, w) => sum + w.balance, 0);
+    const grandTotal = this.wallets.reduce((sum, w) => sum + Math.round(w.balance * 100), 0) / 100;
     const hasProjection = this.collectionsEnabled && this.collections.some((collection) => !collection.archived && collection.target !== null);
     if (!hasProjection) this.totalSlide = "current";
     const visiblePositions = visibleAccountPositions(this.wallets);
@@ -395,11 +396,11 @@ export class Dashboard {
           <div class="grand-total-card__content${hasProjection ? " grand-total-card__content--slides" : ""}">
             <div class="grand-total__panel" data-total-panel="current"${this.totalSlide !== "current" ? " hidden" : ""}>
               <div class="grand-total__label">Grand Total</div>
-              <p class="grand-total__amount" data-count="${grandTotal}" data-delay="250">₱${grandTotal.toLocaleString()}</p>
+              <p class="grand-total__amount" data-count="${grandTotal}" data-delay="250">₱${formatAmount(grandTotal)}</p>
             </div>
             ${hasProjection ? `<div class="grand-total__panel" data-total-panel="projected"${this.totalSlide !== "projected" ? " hidden" : ""}>
               <div class="grand-total__label">Projected Amount</div>
-              <p class="grand-total__amount">₱${collectionProjection(this.collections, this.transactions, grandTotal).toLocaleString()}</p>
+              <p class="grand-total__amount">₱${formatAmount(collectionProjection(this.collections, this.transactions, grandTotal))}</p>
               <p class="grand-total__projection">If active goals are met, with no other balance changes.${this.collections.some((collection) => !collection.archived && collection.target === null) ? " Collections without goals are excluded." : ""}</p>
             </div>` : ""}
           </div>
@@ -440,7 +441,7 @@ export class Dashboard {
                     (w) => `
                     <span class="account-card__wallet">
                       <span class="account-card__name">${escapeHtml(w.type)}</span>
-                      <span class="account-card__balance" data-count="${w.balance}" data-delay="700">₱${w.balance.toLocaleString()}</span>
+                      <span class="account-card__balance" data-count="${w.balance}" data-delay="700">₱${formatAmount(w.balance)}</span>
                     </span>
                   `,
                   )
@@ -567,7 +568,7 @@ export class Dashboard {
             </div>
             <div class="account-form__field">
               <label for="edit-reason">Reason</label>
-              <input id="edit-reason" type="text" placeholder="e.g. Corrected receipt" required />
+              <input id="edit-reason" type="text" maxlength="500" placeholder="e.g. Corrected receipt" required />
             </div>
             <p class="account-form__error" role="alert" hidden></p>
             <button class="button button--primary" type="submit">Save edit</button>
@@ -580,7 +581,7 @@ export class Dashboard {
             </div>
             <div class="account-form__field">
               <label for="edit-date-reason">Reason</label>
-              <input id="edit-date-reason" type="text" placeholder="e.g. Recorded on the wrong day" required />
+              <input id="edit-date-reason" type="text" maxlength="500" placeholder="e.g. Recorded on the wrong day" required />
             </div>
             <p class="account-form__error" role="alert" hidden></p>
             <button class="button button--primary" type="submit">Save date</button>
@@ -592,7 +593,7 @@ export class Dashboard {
             </div>
             <div class="account-form__field">
               <label for="edit-title-reason">Reason</label>
-              <input id="edit-title-reason" type="text" placeholder="e.g. Corrected description" required />
+              <input id="edit-title-reason" type="text" maxlength="500" placeholder="e.g. Corrected description" required />
             </div>
             <p class="account-form__error" role="alert" hidden></p>
             <button class="button button--primary" type="submit">Save title</button>
@@ -605,7 +606,7 @@ export class Dashboard {
             </div>
             <div class="account-form__field">
               <label for="edit-note-reason">Reason</label>
-              <input id="edit-note-reason" type="text" placeholder="e.g. Added payment details" required />
+              <input id="edit-note-reason" type="text" maxlength="500" placeholder="e.g. Added payment details" required />
             </div>
             <p class="account-form__error" role="alert" hidden></p>
             <button class="button button--primary" type="submit">Save note</button>
@@ -613,7 +614,7 @@ export class Dashboard {
           <form class="account-form" id="edit-category-form" hidden>
             <div class="account-form__field">
               <label for="edit-category">Category</label>
-              <input id="edit-category" type="text" list="edit-category-options" placeholder="Leave blank to remove category" />
+              <input id="edit-category" type="text" maxlength="100" list="edit-category-options" placeholder="Leave blank to remove category" />
               <datalist id="edit-category-options">
                 ${transactionCategories(this.transactions).map((category) => `<option value="${escapeHtml(category)}"></option>`).join("")}
               </datalist>
@@ -621,7 +622,7 @@ export class Dashboard {
             </div>
             <div class="account-form__field">
               <label for="edit-category-reason">Reason</label>
-              <input id="edit-category-reason" type="text" placeholder="e.g. Corrected classification" required />
+              <input id="edit-category-reason" type="text" maxlength="500" placeholder="e.g. Corrected classification" required />
             </div>
             <p class="account-form__error" role="alert" hidden></p>
             <button class="button button--primary" type="submit">Save category</button>
@@ -781,7 +782,7 @@ export class Dashboard {
             </div>
             <div class="account-form__field">
               <label for="void-reason">Reason</label>
-              <input id="void-reason" type="text" placeholder="e.g. Entered by mistake" required />
+              <input id="void-reason" type="text" maxlength="500" placeholder="e.g. Entered by mistake" required />
             </div>
             <p class="account-form__hint">${this.voidEnabled ? "This cannot be undone. Genuine refunds should be recorded separately." : "Voiding is unavailable until the database is updated."}</p>
             <p class="account-form__error" role="alert" hidden></p>
@@ -890,7 +891,7 @@ export class Dashboard {
               <h3 id="transaction-details-heading" tabindex="-1">Transaction details</h3>
               <div class="account-form__field">
                 <label for="transaction-title">Title</label>
-                <input id="transaction-title" type="text" placeholder="e.g. Membership dues" required />
+                <input id="transaction-title" type="text" maxlength="200" placeholder="e.g. Membership dues" required />
               </div>
               <div class="account-form__field">
                 <label for="transaction-amount">Amount</label>
@@ -900,7 +901,7 @@ export class Dashboard {
                 </div>
                 <div class="amount-fill" id="transaction-amount-fill" role="group" aria-label="Move a wallet's full balance" hidden>
                   <span class="account-form__hint">Move everything from a wallet:</span>
-                  ${expenseTransactionWallets(this.wallets, Number.NaN).map((wallet) => `<button type="button" class="filter-chip amount-fill__button" data-wallet-id="${escapeHtml(wallet.id)}" data-balance="${wallet.balance}" aria-pressed="false">${escapeHtml(wallet.name)} <span class="money-figure">₱${wallet.balance.toLocaleString()}</span></button>`).join("")}
+                  ${expenseTransactionWallets(this.wallets, Number.NaN).map((wallet) => `<button type="button" class="filter-chip amount-fill__button" data-wallet-id="${escapeHtml(wallet.id)}" data-balance="${wallet.balance}" aria-pressed="false">${escapeHtml(wallet.name)} <span class="money-figure">₱${formatAmount(wallet.balance)}</span></button>`).join("")}
                 </div>
               </div>
               <div class="account-form__field">
@@ -910,7 +911,7 @@ export class Dashboard {
               <div class="account-form__field" id="transaction-category-field">
                 <label for="transaction-category">Category${this.categoryEditsEnabled ? ' <span class="form-optional">optional</span>' : ""}</label>
                 <div class="account-position" id="transaction-category-picker">
-                  <input id="transaction-category" type="text" role="combobox" aria-autocomplete="list"
+                  <input id="transaction-category" type="text" maxlength="100" role="combobox" aria-autocomplete="list"
                     aria-controls="transaction-categories" aria-expanded="false" autocomplete="off" placeholder="Search or add a category" />
                   <div class="account-position__list" id="transaction-categories" role="listbox" aria-label="Categories" hidden>
                     ${transactionCategories(this.transactions).map((category, index) => `<div class="account-position__option" id="transaction-category-option-${index}" role="option" aria-selected="false">${escapeHtml(category)}</div>`).join("")}
@@ -1074,7 +1075,7 @@ export class Dashboard {
                     <div class="tx-group" role="group" aria-label="${escapeHtml(collectionTitle)} collection">
                       <div class="tx-group__header">
                         <span class="tx-group__title">In ${escapeHtml(collectionTitle)} collection</span>
-                        <span class="tx-group__summary"><span class="tx-group__count">${groupCountLabel(summary.count, summary.hasExpense)}</span><span class="tx-group__total">${summary.total < 0 ? "−" : ""}₱${Math.abs(summary.total).toLocaleString()}</span></span>
+                        <span class="tx-group__summary"><span class="tx-group__count">${groupCountLabel(summary.count, summary.hasExpense)}</span><span class="tx-group__total">${summary.total < 0 ? "−" : ""}₱${formatAmount(Math.abs(summary.total))}</span></span>
                       </div>
                       <div class="tx-group__body">${cards}</div>
                     </div>`;
@@ -1708,7 +1709,7 @@ export class Dashboard {
       const person = memberField && !memberField.hidden ? transactionMember!.text() : "";
       const rows: [string, string][] = [
         ["Title", transactionTitle.value.trim()],
-        ["Amount", `₱${transactionAmount.valueAsNumber.toLocaleString()}`],
+        ["Amount", `₱${formatAmount(transactionAmount.valueAsNumber)}`],
         ["Date", formatDateLabel(transactionDate.value)],
         ["Category", transactionType === "transfer" ? "" : transactionCategory.value.trim()],
         [transactionType === "income" ? "To wallet" : "From wallet", walletName(transactionWallet.value())],
@@ -2279,7 +2280,7 @@ export class Dashboard {
           const groupCount = group.querySelector<HTMLElement>(".tx-group__count");
           const groupTotal = group.querySelector<HTMLElement>(".tx-group__total");
           if (groupCount) groupCount.textContent = groupCountLabel(summary.count, summary.hasExpense);
-          if (groupTotal) groupTotal.textContent = `${summary.total < 0 ? "−" : ""}₱${Math.abs(summary.total).toLocaleString()}`;
+          if (groupTotal) groupTotal.textContent = `${summary.total < 0 ? "−" : ""}₱${formatAmount(Math.abs(summary.total))}`;
         });
         const emptyDateMatches = !rawTerm && items.length === 0 && matchesDateRange;
         section.style.display =
@@ -2390,54 +2391,50 @@ export class Dashboard {
       }
     });
 
-    // Sliding transaction pills let lastActiveFilter = "all";
+    const syncTypes = (): void => {
+      const isActive = (chip: HTMLElement): boolean => {
+        const filter = chip.dataset.filter ?? "all";
+        return filter === "all"
+          ? activeTypes.size === 0
+          : activeTypes.has(filter);
+      };
 
+      chips.forEach((chip) => {
+        const active = isActive(chip);
+        chip.classList.toggle("active", active);
+        chip.setAttribute("aria-pressed", String(active));
+      });
 
-const syncTypes = (): void => {
-  const isActive = (chip: HTMLElement): boolean => {
-    const filter = chip.dataset.filter ?? "all";
-    return filter === "all"
-      ? activeTypes.size === 0
-      : activeTypes.has(filter);
-  };
+      if (activeSearch) initializeMonth();
+      else applyFilters();
+    };
 
-  chips.forEach((chip) => {
-    const active = isActive(chip);
-    chip.classList.toggle("active", active);
-    chip.setAttribute("aria-pressed", String(active));
-  });
+    const toggleType = (filter: string): void => {
+      if (filter === "all") {
+        activeTypes = new Set();
+      } else if (activeTypes.has(filter)) {
+        activeTypes.delete(filter);
+      } else {
+        activeTypes.add(filter);
+        if (activeTypes.size === chips.length - 1) {
+          activeTypes = new Set();
+        }
+      }
 
-  if (activeSearch) initializeMonth();
-  else applyFilters();
-};
+      syncTypes();
+    };
 
-const toggleType = (filter: string): void => {
-  if (filter === "all") {
-    activeTypes = new Set();
-  } else if (activeTypes.has(filter)) {
-    activeTypes.delete(filter);
-  } else {
-    activeTypes.add(filter);
-    if (activeTypes.size === chips.length - 1) {
-      activeTypes = new Set();
-    }
-  }
-
-  syncTypes();
-};
-
-
- search?.addEventListener("keydown", (event) => {
-   if (event.key === "Enter") {
-     event.preventDefault();
-     activeSearch = search.value.trim();
-     initializeMonth();
-   } else if (event.key === "Escape" && activeSearch) {
-     search.value = "";
-     activeSearch = "";
-     initializeMonth();
-   }
- });
+    search?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        activeSearch = search.value.trim();
+        initializeMonth();
+      } else if (event.key === "Escape" && activeSearch) {
+        search.value = "";
+        activeSearch = "";
+        initializeMonth();
+      }
+    });
     dateToggle?.addEventListener("click", () => {
       if (!datePicker) return;
       const open = datePicker.hidden;
@@ -2579,7 +2576,7 @@ const toggleType = (filter: string): void => {
         collectionTarget.readOnly = fromPeople;
         const count = `${people.length} ${people.length === 1 ? "person" : "people"}`;
         this.root.querySelector<HTMLElement>("#collection-people-total")!.textContent = !people.length ? ""
-          : fromPeople ? `${count} · goal ₱${total.toLocaleString()}` : `${count} · no set amounts`;
+          : fromPeople ? `${count} · goal ₱${formatAmount(total)}` : `${count} · no set amounts`;
         sponsors!.disabled = !people.length;
         next!.textContent = step === 1 ? "Next" : people.length || editingCollection ? "Save collection" : "Skip and save";
       };
@@ -3244,7 +3241,7 @@ const toggleType = (filter: string): void => {
       const transaction = voidingTransaction;
       if (!await this.save("void_transaction", {
         transactionId: transaction.id, reason, expectedAmount: transaction.amount,
-        expectedEditCount: transaction.editHistory.length,
+        expectedEditCount: voidEditCount(transaction),
       }, voidForm, voidModal)) return;
       voidModal.close();
       this.cleanupDashboard?.();
@@ -3544,6 +3541,7 @@ const toggleType = (filter: string): void => {
         transactionDate.max = todayKey;
         accountOpeningDate.max = todayKey;
         manageOpeningDate.max = todayKey;
+        editDate.max = todayKey;
         if (wasCurrentMonth) selectedMonth = currentMonth;
         initializeMonth();
       }
