@@ -15,7 +15,7 @@ A financial ledger for ICpEP-MMCL officers, built with TypeScript, Vite, and Sup
 - Keep open dashboards updated through Supabase Realtime.
 - Lock editing while the device is offline, and refresh when the connection returns.
 - View the dashboard as it was on a past date.
-- Download a CSV backup of the records.
+- Print a one-page financial status report, or download a CSV backup of the records.
 - Let officers change their own password.
 
 All signed-in officers can view the detailed ledger and receipts. Only authorized editors can make changes. Visitors who are not signed in see a view-only ledger: the grand total, wallet balances, collections and transactions, without member names, officer positions or receipts. It reads from the `public_ledger()` database function, which must exist in Supabase.
@@ -45,11 +45,11 @@ Made the ledger faster to use, open to members, and easier to pass on.
 - **Transparency:** a public view-only page without names or receipts.
 - **Handover:** CSV backup, password changes in the app, a job that keeps the database awake, a handover guide, and a copy of the backend in this repository.
 
-### Phase 3: Reporting and yearly closing (planned)
+### Phase 3: Reporting and yearly closing (in progress)
 
-Not available in the app yet.
+Yearly closing is not available in the app yet.
 
-- **Reporting:** a printable financial report for any period. The code is in `src/financial-report.ts`, but the app does not show it.
+- **Reporting:** available now. See **Records** under Features in detail.
 - **Close the year:** at officer turnover, confirm the balances, save a snapshot and lock the year. Mistakes found later are corrected with a new transaction in the current year.
 
 ## Getting started
@@ -87,7 +87,8 @@ Mock testing does not verify the real database, permissions, Drive integration, 
 - Income can exceed a goal. The collection shows the excess, while the actual income remains in the ledger and balance. Use the grand-total card's controls to view the projected total when at least one active collection has a goal. It adds remaining goals to the current grand total, excludes archived collections and collections without goals, and assumes no other balance changes. It is an estimate, not a balance.
 
 - **Past date**, beside **Collapse all**, opens the whole dashboard as it was at the end of a chosen day: balances, collections and transactions. It goes by transaction date and includes later corrections and voids. A collection appears from its first transaction and keeps its current goal and status. This view cannot be edited; **Back to today** closes it. A backup still covers the whole ledger.
-- **Backup**, beside **Past date**, downloads a CSV spreadsheet of every transaction in the dates you choose, with voided ones included and marked. It contains people's names. It is a readable copy and cannot restore the database by itself.
+- **Flag transaction**, in a transaction's actions, records an explanation for the report. Every officer sees it; the public page does not. A flag can be changed or removed, and is not part of the transaction's history. It needs `supabase/flags.sql` to have been run; until then the option is hidden. Transfers cannot be flagged.
+- **Records**, beside **Past date**, does two things for the dates you choose. **Print report** makes a square, one-page financial status: what was held before the first date, money out and in by event (one line per collection, otherwise per title), unfinished collections, and each wallet's balance, with a QR code to the public ledger. Voided transactions are left out, and long periods continue on more pages. **Money on hand** takes the counted amount of each wallet; where it differs from the ledger, the report shows by how much. Counted amounts are not saved. Flagged transactions are printed in italics with *, ** and so on, and their explanations are listed under the table. Choose **Save as PDF** in the print window. **Download CSV** saves a spreadsheet of every transaction, with voided ones included and marked. It contains people's names. It is a readable copy and cannot restore the database by itself.
 - **Change password**, beside your position at the top, needs the current password and signs out every other device using that login. It sends no email. A forgotten password must be reset by the Supabase administrator; see the [handover guide](HANDOVER.md).
 
 Receipts accept JPEG, PNG, or WebP files up to 10 MB. Uploads use the transaction ID as their filename, with an extension matching the file type. Replacements can share a filename; their retained versions are separate files. Files are served through the signed-in ledger, without public Drive sharing.

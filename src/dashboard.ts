@@ -108,6 +108,7 @@ export class Dashboard {
   private titleEditsEnabled = false;
   private notesEnabled = false;
   private dateEditsEnabled = false;
+  private flagsEnabled = false;
   private active = false;
   private saving = false;
   private sync: LedgerSync<LedgerSnapshot> | null = null;
@@ -152,6 +153,7 @@ export class Dashboard {
     this.titleEditsEnabled = snapshot.titleEditsEnabled === true;
     this.notesEnabled = snapshot.notesEnabled === true;
     this.dateEditsEnabled = snapshot.dateEditsEnabled === true;
+    this.flagsEnabled = snapshot.flagsEnabled === true;
   }
 
   private async save(action: LedgerAction, payload: Record<string, unknown>, form: HTMLFormElement, modal: HTMLDialogElement): Promise<boolean> {
@@ -244,6 +246,7 @@ export class Dashboard {
           collectionReturnsEnabled: this.collectionReturnsEnabled, collections: this.collections,
           ...(this.officerPosition ? { officerPosition: this.officerPosition } : {}),
           wallets: this.wallets, transactions: this.transactions,
+          ...(this.flagsEnabled ? { flagsEnabled: true } : {}),
         })) return;
         const viewState = this.captureViewState?.();
         this.setSnapshot(snapshot);
@@ -670,6 +673,9 @@ export class Dashboard {
             ${this.collectionsEnabled ? `<button class="transaction-actions__option" type="button" id="action-collection" hidden>
               <span><strong>Add to collection</strong><small>Link this income to a collection</small></span><span aria-hidden="true">›</span>
             </button>` : ""}
+            ${this.flagsEnabled ? `<button class="transaction-actions__option transaction-actions__option--flag" type="button" id="action-flag">
+              <span><strong>Flag transaction</strong><small>Explain it in a footnote on the report</small></span><span aria-hidden="true">›</span>
+            </button>` : ""}
             <button class="transaction-actions__option transaction-actions__option--void" type="button" id="action-void">
               <span><strong>Void transaction</strong><small>Mark an entry as recorded by mistake</small></span><span aria-hidden="true">›</span>
             </button>
@@ -787,6 +793,24 @@ export class Dashboard {
             <p class="account-form__hint">${this.voidEnabled ? "This cannot be undone. Genuine refunds should be recorded separately." : "Voiding is unavailable until the database is updated."}</p>
             <p class="account-form__error" role="alert" hidden></p>
             <button class="button button--primary" type="submit" ${this.voidEnabled ? "" : "disabled"}>Void transaction</button>
+          </form>
+        </dialog>
+        <dialog class="edit-modal" id="flag-modal" aria-labelledby="flag-modal-title">
+          <div class="edit-modal__header">
+            <h2 id="flag-modal-title">Flag transaction</h2>
+            <button class="edit-modal__close" type="button" aria-label="Close flag dialog">×</button>
+          </div>
+          <form class="account-form" id="flag-form">
+            <div class="account-form__field">
+              <label for="flag-note">Explanation</label>
+              <textarea id="flag-note" rows="3" maxlength="200" placeholder="e.g. Receipt to follow" required></textarea>
+              <span class="account-form__hint">The printed report marks this transaction with an asterisk and shows this under the table. Officers can see it; the public page cannot.</span>
+            </div>
+            <p class="account-form__error" role="alert" hidden></p>
+            <div class="receipt-preview__actions">
+              <button class="button receipt-preview__rotate" type="button" id="flag-remove">Remove flag</button>
+              <button class="button button--primary" type="submit">Save flag</button>
+            </div>
           </form>
         </dialog>
         <dialog class="edit-modal" id="account-modal" aria-labelledby="account-modal-title">
@@ -1013,7 +1037,7 @@ export class Dashboard {
                     const grouped = isGroupRun(run);
                     const cards = run.transactions.map(
                     (t) => `
-                    <div class="tx-item-shell${t.void ? " tx-item-shell--voided" : ""}">
+                    <div class="tx-item-shell${t.void ? " tx-item-shell--voided" : ""}${t.flag && !t.void ? " tx-item-shell--flagged" : ""}">
                       ${this.canWrite && !t.void ? `
                       <span class="tx-item__hover-zone" aria-hidden="true"></span>
                       <div class="tx-item__swipe-actions">
@@ -1047,6 +1071,7 @@ export class Dashboard {
                               </button>
                             </div>
                             ${t.note ? `<p class="tx-item__note">${escapeHtml(t.note)}</p>` : ""}
+                            ${t.flag ? `<p class="tx-item__flag"><strong>Flagged</strong> ${escapeHtml(t.flag)}</p>` : ""}
                             ${this.receiptsEnabled && t.hasReceipt ? `
                               <div class="tx-item__actions">
                                 <button type="button" class="tx-receipt-button" data-receipt-action="view" data-transaction-id="${escapeHtml(t.id)}">${RECEIPT_LINK_ICON}<span>View receipt</span></button>
@@ -2034,7 +2059,7 @@ export class Dashboard {
 
     const actualToday = (): string => monthDates(monthIndex(ledgerToday()), ledgerToday())[0];
     // A backup always covers the whole ledger, even while a past date is open.
-    setupRecords(this.root, () => ({ transactions: this.live.transactions, collections: this.live.collections ?? [] }), actualToday);
+    setupRecords(this.root, () => ({ wallets: this.wallets, transactions: this.live.transactions, collections: this.live.collections ?? [] }), actualToday);
     setupPastView(this.root, {
       date: this.pastDate,
       earliest: () => this.live.transactions.reduce((first, entry) => entry.date < first ? entry.date : first, EARLIEST_LEDGER_DATE),
@@ -3206,6 +3231,13 @@ export class Dashboard {
         collectionAction.querySelector("strong")!.textContent = transaction.collectionId ? "Change collection" : "Add to collection";
         collectionAction.querySelector("small")!.textContent = transaction.collectionId ? `Change or unlink this ${transaction.type}` : `Link this ${transaction.type} to a collection`;
       }
+      const flagAction = this.root.querySelector<HTMLButtonElement>("#action-flag");
+      if (flagAction) {
+        // Transfers are not listed on the report, so there is nothing to footnote.
+        flagAction.hidden = transaction.type === "transfer";
+        flagAction.querySelector("strong")!.textContent = transaction.flag ? "Edit flag" : "Flag transaction";
+        flagAction.querySelector("small")!.textContent = transaction.flag ?? "Explain it in a footnote on the report";
+      }
       this.root.querySelector<HTMLElement>("#transaction-actions-title")!.textContent = `Actions for ${transaction.description}`;
       actionsModal.showModal();
     };
@@ -3230,6 +3262,48 @@ export class Dashboard {
       actionsModal.close();
       if (actionCard) openVoidModal(actionCard);
     });
+    const flagModal = this.root.querySelector<HTMLDialogElement>("#flag-modal")!;
+    const flagForm = this.root.querySelector<HTMLFormElement>("#flag-form")!;
+    const flagNote = this.root.querySelector<HTMLTextAreaElement>("#flag-note")!;
+    const flagRemove = this.root.querySelector<HTMLButtonElement>("#flag-remove")!;
+    const flagError = flagForm.querySelector<HTMLElement>(".account-form__error")!;
+    let flagging: Transaction | undefined;
+    this.root.querySelector<HTMLButtonElement>("#action-flag")?.addEventListener("click", () => {
+      actionsModal.close();
+      flagging = transactionsById.get(actionCard?.dataset.transactionId ?? "");
+      if (!flagging) return;
+      flagForm.reset();
+      flagNote.value = flagging.flag ?? "";
+      flagRemove.hidden = !flagging.flag;
+      flagError.hidden = true;
+      flagModal.showModal();
+      if (!window.matchMedia("(pointer: coarse)").matches) flagNote.focus();
+    });
+    const saveFlag = async (note: string | null): Promise<void> => {
+      const transaction = flagging;
+      if (!transaction || !await this.save("set_flag", { transactionId: transaction.id, note }, flagForm, flagModal)) return;
+      flagModal.close();
+      this.cleanupDashboard?.();
+      this.cleanupDashboard = null;
+      this.renderDashboard(transaction.date);
+      showToast(note === null ? "Flag removed." : "Transaction flagged.", "info");
+    };
+    flagModal.querySelector<HTMLButtonElement>(".edit-modal__close")!.addEventListener("click", () => flagModal.close());
+    flagModal.addEventListener("click", (event) => {
+      if (event.target === flagModal && !this.saving) flagModal.close();
+    });
+    flagForm.addEventListener("input", () => { flagError.hidden = true; });
+    flagForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const note = flagNote.value.trim();
+      if (!note) {
+        flagError.textContent = "Explain why this is flagged.";
+        flagError.hidden = false;
+        return;
+      }
+      void saveFlag(note);
+    });
+    flagRemove.addEventListener("click", () => void saveFlag(null));
     voidModal.querySelector<HTMLButtonElement>(".edit-modal__close")!.addEventListener("click", () => voidModal.close());
     voidModal.addEventListener("click", (event) => {
       if (event.target === voidModal && !this.saving) voidModal.close();

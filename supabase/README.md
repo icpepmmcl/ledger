@@ -6,6 +6,7 @@ What Supabase needs to run the ledger, kept here so it can be rebuilt. The app d
 | --- | --- |
 | `schema.sql` | Database structure: tables, functions, triggers, access policies and permissions |
 | `functions/ledger-receipts/` | Receipt service, which stores and opens receipts in Google Drive |
+| `flags.sql` | Adds transaction flags. **Not part of `schema.sql` until it has been run**: paste all of it in the SQL Editor, run it, then follow **Update the copy** |
 | `export-schema.sql` | Read-only query that writes `schema.sql` from the live database |
 
 ## Rebuild

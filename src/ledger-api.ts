@@ -24,11 +24,12 @@ export type LedgerSnapshot = {
   officerPosition?: string;
   wallets: Wallet[];
   transactions: Transaction[];
+  flagsEnabled?: boolean;
 };
 
 export type LedgerAction = "create_account" | "add_wallet" | "create_transaction" | "edit_transaction" | "void_transaction"
   | "create_collection" | "edit_collection" | "set_transaction_collection" | "create_collected_income"
-  | "set_collection_archived" | "delete_collection";
+  | "set_collection_archived" | "delete_collection" | "set_flag";
 
 export type ReceiptInput = { file: File; reason?: string; title?: string; version?: number };
 export type ReceiptUploadProgress = (percent: number | null) => void;
@@ -344,6 +345,22 @@ export function parseLedgerSnapshot(value: unknown): LedgerSnapshot {
   };
 }
 
+/** Adds each flag's explanation to its transaction. */
+export function applyFlags(snapshot: LedgerSnapshot, value: unknown): LedgerSnapshot {
+  if (!Array.isArray(value)) throw new Error("The ledger response contains invalid flags.");
+  const notes = new Map(value.map((entry) => {
+    const flag = object(entry);
+    return [text(flag.transactionId), text(flag.note)];
+  }));
+  return {
+    ...snapshot,
+    transactions: snapshot.transactions.map((transaction) => notes.has(transaction.id)
+      ? { ...transaction, flag: notes.get(transaction.id) }
+      : transaction),
+    flagsEnabled: true,
+  };
+}
+
 export class LedgerRequestError extends Error {
   readonly outcomeUnknown: boolean;
 
@@ -372,10 +389,21 @@ export class SupabaseLedger {
           false,
         );
       }
-      return parseLedgerSnapshot(data);
+      return await this.withFlags(parseLedgerSnapshot(data), controller.signal);
     } finally {
       clearTimeout(timeout);
     }
+  }
+
+  // Flags come from their own function, which a database without flags.sql does not have.
+  private async withFlags(snapshot: LedgerSnapshot, signal: AbortSignal): Promise<LedgerSnapshot> {
+    const { data, error } = await this.client.rpc("ledger_flags").abortSignal(signal);
+    if (error?.code === "PGRST202") return snapshot;
+    if (error) {
+      console.error("Could not load the flags.", error);
+      throw new LedgerRequestError("Could not load the ledger. Check your connection and access permissions.", false);
+    }
+    return applyFlags(snapshot, data);
   }
 
   private async receiptRequest(form: FormData): Promise<{ data: unknown; response?: Response }> {
@@ -470,6 +498,18 @@ export class SupabaseLedger {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15_000);
     try {
+      if (action === "set_flag") {
+        const { error } = await this.client.rpc("ledger_set_flag", {
+          p_transaction_id: payload.transactionId,
+          p_note: payload.note,
+        }).abortSignal(controller.signal);
+        if (error) {
+          if (error.code === "P0001" || error.code === "42501") throw new LedgerRequestError(error.message, false);
+          console.error("Could not confirm the flag.", error);
+          throw new LedgerRequestError("Could not confirm the change. Try again.", true);
+        }
+        return await this.load();
+      }
       const collectionsAction = action === "create_collection" || action === "edit_collection" || action === "set_collection_archived" || action === "delete_collection" ||
         action === "set_transaction_collection" || action === "create_collected_income";
       const { data, error } = await this.client.rpc(collectionsAction ? "ledger_collection_apply" : "ledger_apply", {
@@ -483,7 +523,7 @@ export class SupabaseLedger {
         throw new LedgerRequestError("Could not confirm the change. Retry without changing the form.", true);
       }
       try {
-        return parseLedgerSnapshot(data);
+        return await this.withFlags(parseLedgerSnapshot(data), controller.signal);
       } catch (error) {
         console.error("The ledger change returned an invalid response.", error);
         throw new LedgerRequestError("Could not confirm the change. Retry without changing the form.", true);

@@ -1,39 +1,25 @@
 import { escapeHtml, type Wallet } from "./accounts.ts";
-import type { Collection } from "./collections.ts";
+import { collectionTowardGoal, type Collection } from "./collections.ts";
+import { formatAmount } from "./money.ts";
 import { longDate } from "./transaction-calendar.ts";
 import type { Transaction } from "./transaction-history.ts";
 import { toCents, walletChanges } from "./wallet-history.ts";
 
-type Line = { label: string; cents: number };
-type WalletLine = { label: string; opening: number; income: number; expense: number; transfers: number; closing: number };
-
 export type FinancialReport = {
   from: string;
   to: string;
+  /** Money held before the first day, shown as the treasury from the last report. */
   opening: number;
-  initial: number;
-  income: Line[];
-  expenses: Line[];
-  closing: number;
-  wallets: WalletLine[];
-  collections: { label: string; collected: number; spent: number }[];
-  voided: number;
+  /** Each flagged transaction in a line becomes a footnote. */
+  events: { label: string; outflow: number; inflow: number; flags: { title: string; cents: number; note: string }[] }[];
+  /** Opening balance plus inflows, less outflows. */
+  trail: number;
+  /** Every wallet with what the ledger says it holds. */
+  wallets: { id: string; label: string; closing: number }[];
+  total: number;
+  /** Ongoing collections that have not reached their goal. */
+  statuses: { label: string; paid: number; goal: number }[];
 };
-
-const sum = (lines: readonly Line[]): number => lines.reduce((total, line) => total + line.cents, 0);
-const isInitial = (transaction: Transaction): boolean => transaction.category?.toLocaleLowerCase() === "initial balance" ||
-  (!transaction.category && transaction.description === "Initial balance");
-
-function byCategory(transactions: readonly Transaction[]): Line[] {
-  const lines = new Map<string, Line>();
-  for (const transaction of transactions) {
-    const label = transaction.category?.trim() || "No category";
-    const line = lines.get(label.toLocaleLowerCase()) ?? { label, cents: 0 };
-    line.cents += toCents(transaction.amount);
-    lines.set(label.toLocaleLowerCase(), line);
-  }
-  return [...lines.values()].sort((a, b) => b.cents - a.cents);
-}
 
 // Every figure is in centavos. Voided entries are left out; transfers only move money between wallets.
 export function buildReport(
@@ -43,97 +29,167 @@ export function buildReport(
   from: string,
   to: string,
 ): FinancialReport {
-  const active = transactions.filter((transaction) => !transaction.void);
-  const period = active.filter((transaction) => transaction.date >= from && transaction.date <= to);
-  const walletLines = wallets.map((wallet): WalletLine => {
-    const line: WalletLine = { label: `${wallet.position} ${wallet.type}`, opening: 0, income: 0, expense: 0, transfers: 0, closing: 0 };
-    for (const transaction of active) {
-      if (transaction.date > to) continue;
-      for (const change of walletChanges(transaction)) {
-        if (change.walletId !== wallet.id) continue;
-        line.closing += change.cents;
-        if (transaction.date < from) line.opening += change.cents;
-        else if (transaction.type === "transfer") line.transfers += change.cents;
-        else if (transaction.type === "income") line.income += change.cents;
-        else line.expense -= change.cents;
-      }
-    }
-    return line;
-  }).filter((line) => line.opening || line.income || line.expense || line.transfers || line.closing);
-  const income = period.filter((transaction) => transaction.type === "income");
+  const upTo = transactions.filter((transaction) => !transaction.void && transaction.date <= to)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const balances = new Map<string, number>();
+  for (const change of upTo.flatMap(walletChanges)) {
+    balances.set(change.walletId, (balances.get(change.walletId) ?? 0) + change.cents);
+  }
+  const opening = upTo.filter((transaction) => transaction.date < from).flatMap(walletChanges)
+    .reduce((total, change) => total + change.cents, 0);
+
+  // One line per collection, and one per title for everything else.
+  const events = new Map<string, FinancialReport["events"][number]>();
+  for (const transaction of upTo) {
+    if (transaction.date < from || transaction.type === "transfer") continue;
+    const collection = collections.find((entry) => entry.id === transaction.collectionId);
+    const key = collection ? `collection:${collection.id}` : transaction.description.trim().toLocaleLowerCase();
+    const event = events.get(key) ?? { label: collection?.title ?? transaction.description.trim(), outflow: 0, inflow: 0, flags: [] };
+    if (transaction.flag) event.flags.push({ title: transaction.description, cents: toCents(transaction.amount), note: transaction.flag });
+    event[transaction.type === "income" ? "inflow" : "outflow"] += toCents(transaction.amount);
+    events.set(key, event);
+  }
+  const lines = [...events.values()];
+
+  const held = wallets.map((wallet) => ({ id: wallet.id, label: `${wallet.position} ${wallet.type}`, closing: balances.get(wallet.id) ?? 0 }));
   return {
-    from, to,
-    opening: walletLines.reduce((total, line) => total + line.opening, 0),
-    initial: income.filter(isInitial).reduce((total, transaction) => total + toCents(transaction.amount), 0),
-    income: byCategory(income.filter((transaction) => !isInitial(transaction))),
-    expenses: byCategory(period.filter((transaction) => transaction.type === "expense")),
-    closing: walletLines.reduce((total, line) => total + line.closing, 0),
-    wallets: walletLines,
-    collections: collections.map((collection) => {
-      const linked = period.filter((transaction) => transaction.collectionId === collection.id);
-      const total = (type: Transaction["type"]): number => linked.filter((transaction) => transaction.type === type)
-        .reduce((value, transaction) => value + toCents(transaction.amount), 0);
-      return { label: collection.title, collected: total("income"), spent: total("expense") };
-    }).filter((line) => line.collected || line.spent),
-    voided: transactions.filter((transaction) => transaction.void && transaction.date >= from && transaction.date <= to).length,
+    from, to, opening,
+    events: lines,
+    trail: lines.reduce((total, line) => total + line.inflow - line.outflow, opening),
+    wallets: held,
+    total: held.reduce((total, wallet) => total + wallet.closing, 0),
+    statuses: collections.flatMap((collection) => {
+      if (collection.archived || collection.target === null) return [];
+      const goal = toCents(collection.target);
+      const paid = toCents(collectionTowardGoal(collection, upTo));
+      return paid > 0 && paid < goal ? [{ label: collection.title, paid, goal }] : [];
+    }),
   };
 }
 
-function money(cents: number): string {
-  return `${cents < 0 ? "−" : ""}₱${(Math.abs(cents) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export type ReportDetails = {
+  /** When the figures were taken, such as "10:30 PM | DECEMBER 3, 2026". */
+  asOf: string;
+  preparedBy: string;
+  note: string;
+  audited: boolean;
+  /** Money actually counted, in centavos, by wallet ID. A wallet left out shows the ledger balance. */
+  counted?: ReadonlyMap<string, number>;
+};
+
+export type ReportAssets = { qr: string; watermark: string };
+
+export const LEDGER_URL = "icpepmmcl.github.io/ledger/";
+const ROWS_PER_PAGE = 14;
+
+const amount = (cents: number): string => `${cents < 0 ? "−" : ""}PHP ${formatAmount(Math.abs(cents) / 100)}`;
+
+// Shown above a figure only when the count and the ledger disagree.
+function difference(cents: number): string {
+  return cents ? `<small>${cents < 0 ? "−" : "+"}PHP ${formatAmount(Math.abs(cents) / 100)} from ledger</small>` : "";
 }
 
-export function renderReport(report: FinancialReport, printedOn: string, logo = ""): string {
-  const cells = (values: readonly number[]): string => values.map((cents) => `<td>${money(cents)}</td>`).join("");
-  const tile = (label: string, cents: number): string => `<div class="print-report__tile"><span>${label}</span><strong>${money(cents)}</strong></div>`;
-  const card = (title: string, table: string): string => `<section class="print-report__card"><h2>${title}</h2><table>${table}</table></section>`;
-  const categories = (title: string, lines: readonly Line[], empty: string): string => card(title, `
-      <tbody>${lines.map((line) => `<tr><td>${escapeHtml(line.label)}</td>${cells([line.cents])}</tr>`).join("") || `<tr><td colspan="2">${empty}</td></tr>`}</tbody>
-      <tfoot><tr><td>Total</td>${cells([sum(lines)])}</tr></tfoot>`);
-  const notes = [
-    report.initial ? "Wallet income includes initial balances." : "",
-    report.collections.length ? "Collection amounts are already part of the income and expenses above." : "",
-    report.voided ? `${report.voided} voided ${report.voided === 1 ? "entry is" : "entries are"} left out.` : "",
-    `Printed on ${longDate(printedOn)}.`,
-  ].filter(Boolean).join(" ");
-  return `
-    <header class="print-report__banner">
-      ${logo ? `<img src="${escapeHtml(logo)}" alt="" />` : ""}
-      <div class="print-report__title">
-        <h1>ICpEP-MMCL Financial Report</h1>
-        <p>${longDate(report.from)} to ${longDate(report.to)}</p>
+// The two headline figures are as large as their box allows.
+function headline(label: string, cents: number, off = 0): string {
+  const value = amount(cents);
+  return `<div class="print-report__total">
+        <span>${label}</span>
+        <strong style="font-size: ${Math.min(96, Math.floor(940 / value.length))}px">${value}</strong>
+        ${difference(off)}
+      </div>`;
+}
+
+export function renderReport(report: FinancialReport, details: ReportDetails, assets: ReportAssets): string {
+  const rows = [
+    ...(report.opening ? [{ label: "Treasury from last report", outflow: 0, inflow: report.opening, flags: [] }] : []),
+    ...report.events,
+  ];
+  const wallets = report.wallets
+    .map((wallet) => ({ ...wallet, shown: details.counted?.get(wallet.id) ?? wallet.closing }))
+    .filter((wallet) => wallet.shown || wallet.closing);
+  const total = wallets.reduce((sum, wallet) => sum + wallet.shown, 0);
+  // Every wallet figure gets the same width, so each PHP starts in the same place.
+  const figure = (cents: number): string => formatAmount(cents / 100);
+  const digits = Math.max(1, ...wallets.map((wallet) => figure(wallet.shown).length));
+  const pages: typeof rows[] = [];
+  for (let start = 0; start < Math.max(rows.length, 1); start += ROWS_PER_PAGE) pages.push(rows.slice(start, start + ROWS_PER_PAGE));
+
+  const note = details.note.trim();
+  const box = note || report.statuses.length ? `
+      <div class="print-report__cards">
+        ${note ? `<section class="print-report__note"><h2>Note</h2><p>${escapeHtml(note)}</p></section>` : ""}
+        ${report.statuses.slice(0, 4).map((status) => `
+          <section class="print-report__status">
+            <h3>${escapeHtml(status.label)}</h3>
+            <p><strong>PHP ${formatAmount(status.paid / 100)}</strong> of ${formatAmount(status.goal / 100)} paid</p>
+            <div class="print-report__progress"><span style="width: ${Math.round(status.paid / status.goal * 100)}%"></span></div>
+          </section>`).join("")}
+      </div>` : "";
+
+  // Footnotes are numbered with asterisks in the order their lines appear.
+  let marked = 0;
+  return pages.map((rows, index) => {
+    const page = rows.map((row) => ({ ...row, footnotes: row.flags.map((flag) => ({ ...flag, mark: "*".repeat(++marked) })) }));
+    const footnotes = page.flatMap((row) => row.footnotes);
+    // Footnotes and extra wallets take room from the table.
+    const height = Math.max(480, 960 - footnotes.length * 52 - Math.max(0, wallets.length - 3) * 100);
+    return `
+    <article class="print-report__page">
+      <img class="print-report__watermark" src="${escapeHtml(assets.watermark)}" alt="" />
+      <div class="print-report__main">
+        <h1>Relevant events as of<br />${longDate(report.from)} to ${longDate(report.to)}</h1>
+        <table style="--rows: ${Math.max(page.length, 9)}; --body: ${height}px">
+          <thead><tr><th>Event</th><th>Outflow</th><th>Inflow</th></tr></thead>
+          <tbody>${page.map((row) => `
+            <tr${row.footnotes.length ? ' class="print-report__flagged"' : ""}>
+              <td><span>${escapeHtml(row.label)}${row.footnotes.map((note) => ` ${note.mark}`).join("")}</span></td>
+              <td class="print-report__out">${row.outflow ? amount(row.outflow) : ""}</td>
+              <td class="print-report__in">${row.inflow || !row.outflow ? amount(row.inflow) : ""}</td>
+            </tr>`).join("")}
+          </tbody>
+        </table>
+        ${footnotes.length ? `<ul class="print-report__footnotes">${footnotes.map((note) => `
+          <li><b>${note.mark}</b><span>${escapeHtml(note.title)} (${amount(note.cents)}): ${escapeHtml(note.note)}</span></li>`).join("")}</ul>` : ""}
+        ${pages.length > 1 ? `<p class="print-report__count">Page ${index + 1} of ${pages.length}</p>` : ""}
       </div>
-      <div class="print-report__closing"><span>Closing balance</span><strong>${money(report.closing)}</strong></div>
-    </header>
-    <div class="print-report__tiles">
-      ${tile("Opening balance", report.opening)}
-      ${report.initial ? tile("Initial balances", report.initial) : ""}
-      ${tile("Income", sum(report.income))}
-      ${tile("Expenses", sum(report.expenses))}
-    </div>
-    <div class="print-report__columns">
-      ${categories("Income", report.income, "No income in this period.")}
-      ${categories("Expenses", report.expenses, "No expenses in this period.")}
-    </div>
-    ${card("Wallets", `
-      <thead><tr><th>Wallet</th><th>Opening</th><th>Income</th><th>Expenses</th><th>Transfers</th><th>Closing</th></tr></thead>
-      <tbody>${report.wallets.map((line) => `<tr><td>${escapeHtml(line.label)}</td>${cells([line.opening, line.income, line.expense, line.transfers, line.closing])}</tr>`).join("") || '<tr><td colspan="6">No wallet activity.</td></tr>'}</tbody>`)}
-    ${report.collections.length ? card("Collections", `
-      <thead><tr><th>Collection</th><th>Collected</th><th>Spent</th><th>Net</th></tr></thead>
-      <tbody>${report.collections.map((line) => `<tr><td>${escapeHtml(line.label)}</td>${cells([line.collected, line.spent, line.collected - line.spent])}</tr>`).join("")}</tbody>`) : ""}
-    <p class="print-report__note">${notes}</p>
-    <div class="print-report__signatures"><p>Prepared by</p><p>Audited by</p></div>`;
+      <div class="print-report__side">
+        <header>
+          <p class="print-report__heading">Financial status</p>
+          <p class="print-report__asof">As of ${escapeHtml(details.asOf)}</p>
+          ${details.preparedBy.trim() ? `<p class="print-report__by">Prepared by Finance Team<br /><em>${escapeHtml(details.preparedBy.trim())}</em></p>` : ""}
+        </header>
+        ${box}
+      </div>
+      <div class="print-report__link">
+        <img src="${escapeHtml(assets.qr)}" alt="" />
+        <div>
+          <h2>Real-time financial trail</h2>
+          <p>Scan the QR code, or go to</p>
+          <p class="print-report__url">${LEDGER_URL}</p>
+        </div>
+      </div>
+      <dl class="print-report__wallets" style="--digits: ${digits}">${wallets.map((wallet) => `
+        <div><dt>${escapeHtml(wallet.label)}</dt><dd>${difference(wallet.shown - wallet.closing)}<span>PHP</span> <b>${figure(wallet.shown)}</b></dd></div>`).join("")}
+      </dl>
+      ${headline("Financial trail", report.trail)}
+      <p class="print-report__audit${details.audited ? " print-report__audit--done" : ""}">${details.audited ? "Audited" : "Pending audit"}</p>
+      ${headline("Total amount in treasury", total, total - report.total)}
+    </article>`;
+  }).join("");
 }
 
-// Planned for Phase 3: nothing in the app opens the report yet.
 export async function printReport(html: string, title: string): Promise<void> {
   document.querySelector(".print-report")?.remove();
   const page = document.createElement("section");
   page.className = "print-report";
   page.innerHTML = html;
   document.body.append(page);
-  // The logo must be ready before the print window opens; without it the report is still complete.
-  await page.querySelector("img")?.decode().catch(() => undefined);
+  // Pictures and fonts must be ready before the print window opens; without them the report is still complete.
+  await Promise.all([
+    ...[...page.querySelectorAll("img")].map((image) => image.decode().catch(() => undefined)),
+    document.fonts.load('1em "Bona Nova SC"'),
+    document.fonts.load('1em "Instrument Serif"'),
+  ]).catch(() => undefined);
   if (!page.isConnected) return;
   // Browsers suggest the page title as the PDF's filename.
   const previousTitle = document.title;

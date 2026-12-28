@@ -37,7 +37,7 @@ For each account, check that the recovery email and phone belong to the organiza
 
 ## Every month
 
-1. **Save a copy of the records.** In the ledger, select **Backup** above the transactions, then **Download CSV**. Put the file in the organization's private Drive. It contains people's names, so do not share it publicly. You can open it in a spreadsheet, but it does not restore the ledger by itself.
+1. **Save a copy of the records.** In the ledger, select **Records** above the transactions, then **Download CSV**. Put the file in the organization's private Drive. It contains people's names, so do not share it publicly. You can open it in a spreadsheet, but it does not restore the ledger by itself.
 2. **Check the keep-awake job.** On GitHub, open the ledger repository, then **Actions**, then **Keep database awake**. The latest run should have a green check and be from the last few days.
    - If you see a notice that the workflow is disabled, select **Enable workflow**.
    - Then select **Run workflow** to run it once.

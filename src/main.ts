@@ -7,6 +7,7 @@ import { startSite, transitionWithLoader } from "./loading";
 import { startPageScrollbar } from "./page-scrollbar";
 import { toPublicLedger } from "./public-ledger-data";
 import { isMockEnvironment, MockLedger, mockCatalog } from "./mock-ledger";
+import { withDemoRecords } from "./mock-demo";
 import { readSupabaseConfig } from "./supabase-config";
 import "./styles.css";
 
@@ -24,7 +25,7 @@ async function initApp(): Promise<void> {
   }
 
   if (isMockEnvironment(import.meta.env.DEV, location.hostname)) {
-    const ledger = new MockLedger();
+    const ledger = new MockLedger(withDemoRecords);
     const root = app;
     const showLogin = (): void => {
       renderLogin(root, null, null, async () => {

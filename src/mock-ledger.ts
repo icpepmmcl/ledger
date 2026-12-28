@@ -127,7 +127,8 @@ export class MockLedger implements Ledger {
   private readonly receipts = new Map<string, { blob: Blob; name: string }>();
   private readonly receiptVersions = new Map<string, { transactionId: string; receipt: { blob: Blob; name: string } }>();
 
-  constructor() {
+  // Tests start from the small ledger below; the app's demo passes a fuller one.
+  constructor(prepare: (snapshot: LedgerSnapshot) => LedgerSnapshot = (snapshot) => snapshot) {
     const today = ledgerToday();
     const todayKey = monthDates(monthIndex(today), today)[0];
     const openingDate = todayKey >= EARLIEST_LEDGER_DATE ? EARLIEST_LEDGER_DATE : todayKey;
@@ -137,10 +138,11 @@ export class MockLedger implements Ledger {
       amount: 100, initialAmount: 100, category: "Sample", wallet: wallet.name, walletId: wallet.id, editHistory: [],
     });
     this.snapshot = {
-      canWrite: true, voidEnabled: true, receiptsEnabled: true, transactionReceiptCreationEnabled: true,
+      canWrite: true, voidEnabled: true, flagsEnabled: true, receiptsEnabled: true, transactionReceiptCreationEnabled: true,
       categoryEditsEnabled: true, titleEditsEnabled: true, dateEditsEnabled: true, notesEnabled: true, collectionsEnabled: true, collectionGoalsOptional: true, collectionLifecycleEnabled: true, collectionMembersEnabled: true, collectionOpenAmountsEnabled: true, collectionExpensesEnabled: true, collectionReturnsEnabled: true, collections: [], officerPosition: "Mock officer", wallets: [wallet],
       transactions: [...openingTransactions([{ ...wallet, balance: 900 }], openingDate), sampleIncome],
     };
+    this.snapshot = prepare(this.snapshot);
   }
 
   async load(): Promise<LedgerSnapshot> {
@@ -208,7 +210,16 @@ export class MockLedger implements Ledger {
       return structuredClone(previous.snapshot);
     }
     const next = structuredClone(this.snapshot);
-    if (action === "create_account") {
+    if (action === "set_flag") {
+      const transaction = next.transactions.find((entry) => entry.id === payload.transactionId);
+      if (!transaction) return fail("The transaction was not found.");
+      if (payload.note === null) delete transaction.flag;
+      else {
+        const note = text(payload.note).trim();
+        if (note.length > 200) return fail("Explain the flag in 200 characters or fewer.");
+        transaction.flag = note;
+      }
+    } else if (action === "create_account") {
       const position = text(payload.position);
       const date = validDate(payload.date);
       if (!Array.isArray(payload.amounts)) return fail("Select valid wallet amounts.");

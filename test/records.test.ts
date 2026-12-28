@@ -27,25 +27,54 @@ const transactions = [
   entry("=SUM(A1)", "2026-09-04", "expense", 99, { void: voided }),
 ];
 
-test("a report over everything closes at the wallet balances", () => {
+const details = { asOf: "September 30, 2026", preparedBy: "A & B", note: "", audited: false };
+const assets = { qr: "qr.svg", watermark: "logo.png" };
+
+test("a report over everything ends at the wallet balances", () => {
   const report = buildReport(wallets, transactions, collections, "2026-08-01", "2026-09-30");
   assert.equal(report.opening, 0);
-  assert.equal(report.initial, 50000);
-  assert.deepEqual(report.income, [{ label: "Dues", cents: 35000 }]);
-  assert.deepEqual(report.expenses, [{ label: "Fees", cents: 10 }]);
+  assert.deepEqual(report.events, [
+    { label: "start", outflow: 0, inflow: 50000, flags: [] },
+    { label: "Party, 2026", outflow: 0, inflow: 35000, flags: [] },
+    { label: "late", outflow: 10, inflow: 0, flags: [] },
+  ]);
   assert.deepEqual(report.wallets.map((line) => line.closing), wallets.map((wallet) => Math.round(wallet.balance * 100)));
-  assert.equal(report.closing, 84990);
-  assert.equal(report.voided, 1);
+  assert.equal(report.trail, 84990);
+  assert.equal(report.total, 84990);
 });
 
-test("earlier entries become the opening balance and transfers stay out of income", () => {
-  const report = buildReport(wallets, transactions, collections, "2026-09-01", "2026-09-10");
+test("earlier entries become the last report's treasury and transfers are not events", () => {
+  const report = buildReport(wallets, transactions, [{ ...collections[0], target: 500 }], "2026-09-01", "2026-09-10");
   assert.equal(report.opening, 50000);
-  assert.equal(report.initial, 0);
-  assert.equal(report.closing, 85000);
-  assert.deepEqual(report.wallets.map((line) => line.transfers), [-20000, 20000]);
-  assert.deepEqual(report.collections, [{ label: "Party, 2026", collected: 35000, spent: 0 }]);
-  assert.match(renderReport(report, "2026-09-30"), /September 1, 2026 to September 10, 2026/);
+  assert.deepEqual(report.events, [{ label: "Party, 2026", outflow: 0, inflow: 35000, flags: [] }]);
+  assert.equal(report.total, 85000);
+  assert.deepEqual(report.statuses, [{ label: "Party, 2026", paid: 35000, goal: 50000 }]);
+  const html = renderReport(report, details, assets);
+  assert.match(html, /September 1, 2026 to September 10, 2026/);
+  assert.match(html, /PHP 350<\/strong> of 500 paid/);
+  assert.match(html, /A &amp; B/);
+  assert.match(html, /Pending audit/);
+});
+
+test("flagged transactions become numbered footnotes and counted money shows its difference", () => {
+  const marked = transactions.map((item) => item.id === "late" ? { ...item, flag: "Receipt <to follow>" }
+    : item.id === "pay" ? { ...item, flag: "Paid late" } : item);
+  const report = buildReport(wallets, marked, collections, "2026-09-01", "2026-09-30");
+  const html = renderReport(report, { ...details, counted: new Map([["cash", report.wallets[0].closing - 10000]]) }, assets);
+  assert.match(html, /Party, 2026 \*<\/span>/);
+  assert.match(html, /late \*\*<\/span>/);
+  assert.match(html, /pay \(PHP 350\): Paid late/);
+  assert.match(html, /Receipt &lt;to follow&gt;/);
+  assert.match(html, /−PHP 100 from ledger/);
+  assert.match(html, /<span>PHP<\/span> <b>549\.90<\/b>/);
+  assert.doesNotMatch(renderReport(report, details, assets), /from ledger/);
+});
+
+test("a long report continues on another page", () => {
+  const many = Array.from({ length: 20 }, (_, index) => entry(`item ${index}`, "2026-09-02", "income", 1));
+  const html = renderReport(buildReport(wallets, many, [], "2026-09-01", "2026-09-10"), details, assets);
+  assert.equal(html.match(/<article/g)?.length, 2);
+  assert.match(html, /Page 2 of 2/);
 });
 
 test("the spreadsheet keeps accents, quotes text and disarms formulas", () => {

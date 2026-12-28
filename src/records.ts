@@ -1,27 +1,44 @@
+import { escapeHtml, type Wallet } from "./accounts.ts";
 import type { Collection } from "./collections.ts";
+import { buildReport, printReport, renderReport } from "./financial-report.ts";
 import { recordsCsv, transactionsBetween } from "./records-export.ts";
+import { formatAmount } from "./money.ts";
+import { asset } from "./shared-ui.ts";
+import { longDate } from "./transaction-calendar.ts";
 import type { Transaction } from "./transaction-history.ts";
 
-export type RecordsData = { transactions: readonly Transaction[]; collections: readonly Collection[] };
+export type RecordsData = { wallets: readonly Wallet[]; transactions: readonly Transaction[]; collections: readonly Collection[] };
 
 export function renderRecordsButton(): string {
-  return `<button class="tx-collapse-toggle" type="button" id="records-open" title="Download a backup of the records">
+  return `<button class="tx-collapse-toggle" type="button" id="records-open" title="Print a report or download the records">
                 <svg class="tx-collapse-toggle__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
-                <span class="tx-collapse-toggle__label">Backup</span>
+                <span class="tx-collapse-toggle__label">Records</span>
               </button>`;
 }
 
 export function renderRecordsModal(): string {
   return `<dialog class="edit-modal" id="records-modal" aria-labelledby="records-title">
-          <div class="edit-modal__header"><h2 id="records-title">Backup</h2><button class="edit-modal__close" type="button" aria-label="Close backup">×</button></div>
+          <div class="edit-modal__header"><h2 id="records-title">Records</h2><button class="edit-modal__close" type="button" aria-label="Close records">×</button></div>
           <div class="account-form">
             <div class="records__dates">
               <div class="account-form__field"><label for="records-from">From</label><input id="records-from" type="date" required /></div>
               <div class="account-form__field"><label for="records-to">To</label><input id="records-to" type="date" required /></div>
             </div>
-            <p class="account-form__hint">Saves a spreadsheet of every transaction in these dates, for Excel or Google Sheets. It includes people's names, so keep it private.</p>
+            <div class="account-form__field"><label for="records-by">Prepared by <span class="form-optional">optional</span></label><input id="records-by" maxlength="100" placeholder="Names of the finance team" autocomplete="off" /></div>
+            <div class="account-form__field"><label for="records-note">Note on the report <span class="form-optional">optional</span></label><textarea id="records-note" rows="2" maxlength="200" placeholder="e.g. Please settle all balances before December 11"></textarea></div>
+            <fieldset class="records__group">
+              <legend>Money on hand <span class="form-optional">optional</span></legend>
+              <p class="account-form__hint">Type what you counted in each wallet. Leave one empty to use the ledger balance.</p>
+              <div class="records__counts" id="records-counts"></div>
+            </fieldset>
+            <p class="account-form__hint" id="records-flagged"></p>
+            <label class="records__check"><input id="records-audited" type="checkbox" /> Already audited</label>
+            <p class="account-form__hint"><strong>Print report</strong> makes a one-page summary to print or save as PDF. <strong>Download CSV</strong> saves every transaction in these dates, including people's names, so keep that file private.</p>
             <p class="account-form__error" role="alert" hidden></p>
-            <button class="button button--primary" type="button" id="records-download">Download CSV</button>
+            <div class="receipt-preview__actions">
+              <button class="button receipt-preview__rotate" type="button" id="records-download">Download CSV</button>
+              <button class="button button--primary" type="button" id="records-print">Print report</button>
+            </div>
           </div>
         </dialog>`;
 }
@@ -31,6 +48,27 @@ export function setupRecords(root: HTMLElement, data: () => RecordsData, today: 
   const from = modal.querySelector<HTMLInputElement>("#records-from")!;
   const to = modal.querySelector<HTMLInputElement>("#records-to")!;
   const error = modal.querySelector<HTMLElement>(".account-form__error")!;
+  const counts = modal.querySelector<HTMLElement>("#records-counts")!;
+  const flagged = modal.querySelector<HTMLElement>("#records-flagged")!;
+  const counted = new Map<string, string>();
+  // Balances and flags both depend on the dates.
+  const refresh = (): void => {
+    const { wallets, transactions, collections } = data();
+    const balances = buildReport(wallets, transactions, collections, from.value, to.value).wallets;
+    counts.innerHTML = balances
+      .filter((wallet) => wallet.closing !== 0 || !wallets.find((entry) => entry.id === wallet.id)?.inactive)
+      .map((wallet, index) => `<div class="account-form__field"><label for="records-count-${index}">${escapeHtml(wallet.label)}</label>
+        <input id="records-count-${index}" data-wallet="${escapeHtml(wallet.id)}" type="number" min="0" step="0.01" inputmode="decimal"
+          placeholder="PHP ${formatAmount(wallet.closing / 100)}" value="${escapeHtml(counted.get(wallet.id) ?? "")}" /></div>`).join("");
+    const flags = transactionsBetween(transactions, from.value, to.value).filter((entry) => !entry.void && entry.flag).length;
+    flagged.textContent = flags ? `${flags} flagged ${flags === 1 ? "transaction is" : "transactions are"} footnoted on the report.` : "";
+  };
+  counts.addEventListener("input", (event) => {
+    const input = event.target as HTMLInputElement;
+    counted.set(input.dataset.wallet!, input.value);
+  });
+  from.addEventListener("change", refresh);
+  to.addEventListener("change", refresh);
   root.querySelector("#records-open")!.addEventListener("click", () => {
     const first = data().transactions.reduce((earliest, entry) => entry.date < earliest ? entry.date : earliest, today());
     for (const input of [from, to]) {
@@ -40,6 +78,8 @@ export function setupRecords(root: HTMLElement, data: () => RecordsData, today: 
     from.value = first;
     to.value = today();
     error.hidden = true;
+    counted.clear();
+    refresh();
     modal.showModal();
   });
   modal.querySelector(".edit-modal__close")!.addEventListener("click", () => modal.close());
@@ -64,5 +104,32 @@ export function setupRecords(root: HTMLElement, data: () => RecordsData, today: 
     link.download = `ledger-records-${dates.from}-to-${dates.to}.csv`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  });
+  modal.querySelector("#records-print")!.addEventListener("click", () => {
+    const dates = range();
+    if (!dates) return;
+    const { wallets, transactions, collections } = data();
+    const value = (id: string): string => modal.querySelector<HTMLInputElement>(id)!.value;
+    // The time only means something while the last day is still going.
+    const time = dates.to === today() ? `${new Date().toLocaleTimeString("en-US", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" })} | ` : "";
+    const amounts = new Map<string, number>();
+    for (const input of counts.querySelectorAll<HTMLInputElement>("input")) {
+      if (!input.validity.valid) {
+        error.textContent = "Counted amounts must be zero or more, with at most two decimal places.";
+        error.hidden = false;
+        input.focus();
+        return;
+      }
+      if (input.value) amounts.set(input.dataset.wallet!, Math.round(Number(input.value) * 100));
+    }
+    const html = renderReport(buildReport(wallets, transactions, collections, dates.from, dates.to), {
+      counted: amounts,
+      asOf: time + longDate(dates.to),
+      preparedBy: value("#records-by"),
+      note: value("#records-note"),
+      audited: modal.querySelector<HTMLInputElement>("#records-audited")!.checked,
+    }, { qr: asset("assets/ledger-qr.svg"), watermark: asset("assets/logo_cut_red.png") });
+    modal.close();
+    void printReport(html, `financial-status-${dates.to}`);
   });
 }

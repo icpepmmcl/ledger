@@ -13,11 +13,16 @@ const response = {
   }],
 };
 
+// What a database without flags.sql answers.
+const noFlags = (): Response => new Response(JSON.stringify({ code: "PGRST202", message: "Could not find the function" }),
+  { status: 404, headers: { "Content-Type": "application/json" } });
+
 test("loads and updates a ledger through the authenticated RPC contract", async () => {
   const calls: { url: string; body: Record<string, unknown> }[] = [];
   const client = createClient("https://example.supabase.co", "public-key", {
     global: {
       fetch: async (input, init) => {
+        if (String(input).endsWith("/ledger_flags")) return noFlags();
         calls.push({ url: String(input), body: JSON.parse(String(init?.body)) });
         if (String(input).endsWith("/ledger_apply")) assert.ok(init?.signal instanceof AbortSignal);
         return new Response(JSON.stringify(response), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -119,7 +124,8 @@ test("parses receipt capability and audit entries without changing older snapsho
 test("sends a void request with its concurrency guards", async () => {
   let submitted: Record<string, unknown> | undefined;
   const client = createClient("https://example.supabase.co", "public-key", {
-    global: { fetch: async (_input, init) => {
+    global: { fetch: async (input, init) => {
+      if (String(input).endsWith("/ledger_flags")) return noFlags();
       submitted = JSON.parse(String(init?.body));
       return new Response(JSON.stringify({ ...response, voidEnabled: true }), { status: 200 });
     } },
@@ -137,6 +143,7 @@ test("sends receipts to the Edge Function and downloads the returned file", asyn
   const calls: FormData[] = [];
   const client = createClient("https://example.supabase.co", "public-key", {
     global: { fetch: async (input, init) => {
+      if (String(input).endsWith("/ledger_flags")) return noFlags();
       if (String(input).includes("/functions/v1/ledger-receipts")) {
         const form = init?.body as FormData;
         calls.push(form);
@@ -170,6 +177,7 @@ test("names uploaded images after the transaction regardless of their original f
   const uploads: File[] = [];
   const client = createClient("https://example.supabase.co", "public-key", {
     global: { fetch: async (input, init) => {
+      if (String(input).endsWith("/ledger_flags")) return noFlags();
       if (String(input).includes("/functions/v1/ledger-receipts")) {
         const file = (init?.body as FormData).get("file");
         assert.ok(file instanceof File);
@@ -230,8 +238,8 @@ test("reports actual receipt upload progress and waits for server confirmation",
     if (originalXHR) Object.defineProperty(globalThis, "XMLHttpRequest", originalXHR);
     else Reflect.deleteProperty(globalThis, "XMLHttpRequest");
   });
-  t.mock.method(globalThis, "fetch", async () =>
-    new Response(JSON.stringify(response), { headers: { "Content-Type": "application/json" } }));
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => String(input).endsWith("/ledger_flags") ? noFlags()
+    : new Response(JSON.stringify(response), { headers: { "Content-Type": "application/json" } }));
   const client = createClient("https://example.supabase.co", "public-key", {
     global: { fetch: receiptUploadFetch },
     accessToken: async () => "test-session-token",
@@ -296,4 +304,26 @@ test("parses collection people and rejects invalid person references", () => {
   assert.throws(() => parseLedgerSnapshot({ ...data, collections: [{ ...fund, members: [] }] }), /invalid collection person/);
   assert.throws(() => parseLedgerSnapshot({ ...data, collections: [{ ...fund, members: [person, person] }] }), /duplicate people/);
   assert.throws(() => parseLedgerSnapshot({ ...data, collections: [{ ...fund, members: undefined }] }), /invalid collection people/);
+});
+
+test("adds flags to their transactions and saves them through their own function", async () => {
+  const calls: string[] = [];
+  const client = createClient("https://example.supabase.co", "public-key", {
+    global: {
+      fetch: async (input, init) => {
+        const name = String(input).split("/rpc/")[1];
+        calls.push(`${name} ${String(init?.body)}`);
+        const body = name === "ledger_flags" ? [{ transactionId: "transaction", note: "Receipt to follow" }]
+          : name === "ledger_set_flag" ? null : response;
+        return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+      },
+    },
+  });
+  const ledger = new SupabaseLedger(client);
+  const snapshot = await ledger.load();
+  assert.equal(snapshot.flagsEnabled, true);
+  assert.equal(snapshot.transactions[0].flag, "Receipt to follow");
+  calls.length = 0;
+  await ledger.apply("request-id", "set_flag", { transactionId: "transaction", note: null });
+  assert.equal(calls[0], 'ledger_set_flag {"p_transaction_id":"transaction","p_note":null}');
 });

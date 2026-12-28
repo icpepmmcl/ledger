@@ -43,6 +43,8 @@ export type Transaction = {
   createdByPosition?: string;
   editHistory: TransactionEdit[];
   hasReceipt?: boolean;
+  /** Why an officer flagged it. The printed report shows this as a footnote. */
+  flag?: string;
   note?: string;
   collectionId?: string;
   collectionMemberId?: string;
