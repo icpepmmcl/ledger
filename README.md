@@ -175,8 +175,10 @@ To add or update a wallet type, edit `wallet_types` in the Table Editor. Activat
 - `public/` - assets, app manifest, and service worker.
 - `test/` - automated tests.
 - `.github/workflows/deploy.yml` - GitHub Pages deployment.
+- `.github/workflows/check.yml` - tests and build for pull requests.
 - `.github/workflows/keep-alive.yml` - keeps the free Supabase project from pausing.
 - `HANDOVER.md` - guide for the next officers.
+- `SECURITY.md` - how to report a security problem.
 - `supabase/` - copy of the database structure and receipt service.
 - `.env.example` - frontend configuration names.
 

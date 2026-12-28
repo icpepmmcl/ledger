@@ -1,0 +1,6 @@
+# Search engines only read robots.txt at the root of a domain, so on github.io the copy in the
+# icpepmmcl.github.io repository is the one that counts. This one takes effect if the ledger gets its own domain.
+User-agent: *
+Allow: /
+
+Sitemap: https://icpepmmcl.github.io/ledger/sitemap.xml
