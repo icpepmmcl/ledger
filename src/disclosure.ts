@@ -52,6 +52,14 @@ export function setDisclosures(sections: readonly HTMLDetailsElement[], open: bo
   });
 }
 
+// A press on something that does its own job, or on a menu or dialog, is not a press on empty space.
+export function isEmptySpace(target: EventTarget | null): boolean {
+  return target instanceof Element
+    && !target.closest("a, button, input, select, textarea, label, summary, dialog, [role='menu'], [role='listbox'], .tx-date-picker, .fab-menu")
+    // Letting go after selecting text also counts as a click.
+    && !window.getSelection()?.toString();
+}
+
 export function animateDisclosures(container: HTMLElement): void {
   container.addEventListener("click", (event) => {
     if (!(event.target instanceof Element)) return;

@@ -1,7 +1,7 @@
 import { addAccountWallet, availableAccountPositions, createAccount, escapeHtml, visibleAccountPositions, ZERO_BALANCE_ERROR, type Wallet } from "./accounts";
 import type { Catalog } from "./catalog";
 import { LedgerRequestError, type Ledger, type LedgerAction, type LedgerSnapshot } from "./ledger-api";
-import { animateDisclosures, setDisclosures } from "./disclosure";
+import { animateDisclosures, isEmptySpace, setDisclosures } from "./disclosure";
 import { LedgerSync } from "./ledger-sync";
 import { prefersReducedMotion, tabular } from "./loading";
 import { formatAmount } from "./money";
@@ -2187,6 +2187,16 @@ export class Dashboard {
       // Selecting or reading the details of an open row must not close it.
       if (!open && (!event.target.closest(".tx-item__top") || window.getSelection()?.toString())) return;
       openOnly(shell, open);
+    });
+    // So does a click or tap on empty space. The dashboard is rebuilt on each render, so this listener goes with it.
+    this.root.querySelector<HTMLElement>(".dashboard")!.addEventListener("click", (event) => {
+      if (!isEmptySpace(event.target) || (event.target as Element).closest(".tx-item-shell") || Date.now() - lastSwipeAt < 400) return;
+      const shell = list.querySelector<HTMLElement>(".tx-item-shell.is-expanded");
+      if (!shell) return;
+      const close = () => animateResize([shell], () => shell.classList.remove("is-expanded"));
+      // When the open row is already scrolled past, everything below it stays where it is.
+      if (shell.getBoundingClientRect().bottom < 0) holdInPlace(pagination, close);
+      else close();
     });
 
     this.captureViewState = () => {

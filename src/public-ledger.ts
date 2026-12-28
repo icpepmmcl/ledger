@@ -1,5 +1,5 @@
 import { escapeHtml } from "./accounts.ts";
-import { animateDisclosures } from "./disclosure.ts";
+import { animateDisclosures, isEmptySpace, setDisclosures } from "./disclosure.ts";
 import { formatAmount } from "./money.ts";
 import type { PublicLedger, PublicTransaction } from "./public-ledger-data.ts";
 import { renderFigures } from "./collections.ts";
@@ -139,5 +139,10 @@ export function renderPublicActivity(container: HTMLElement, data: PublicLedger)
     update();
   });
   animateDisclosures(container);
+  // A click or tap on empty space anywhere on the page closes the open rows.
+  container.closest(".public-ledger")?.addEventListener("click", (event) => {
+    if (!isEmptySpace(event.target) || (event.target as Element).closest(".tx-item-shell")) return;
+    setDisclosures([...container.querySelectorAll<HTMLDetailsElement>("details.tx-item[open]:not([data-closing])")], false);
+  });
   update();
 }
