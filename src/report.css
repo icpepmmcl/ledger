@@ -370,10 +370,14 @@
   font-size: 46px;
 }
 
+/* One set of columns for every wallet, so each PHP starts in the same place and nothing spills out.
+   A long name wraps rather than pushing its amount over the edge. */
 .print-report__wallets {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  column-gap: 14px;
+  align-content: center;
+  overflow: hidden;
   border: 1px solid var(--color-line);
   border-radius: var(--report-radius);
   background: var(--color-surface);
@@ -383,12 +387,16 @@
   display: none;
 }
 
-.print-report__wallets div {
-  display: flex;
+.print-report__wallets div,
+.print-report__wallets dd {
+  display: grid;
+  grid-template-columns: subgrid;
   align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 14px 36px;
+}
+
+.print-report__wallets div {
+  grid-column: 1 / -1;
+  padding: 14px 32px;
 }
 
 .print-report__wallets div + div {
@@ -397,21 +405,24 @@
 
 .print-report__wallets dt {
   color: var(--color-muted);
-  font-size: 30px;
-  white-space: nowrap;
+  font-size: 28px;
+  overflow-wrap: anywhere;
 }
 
 .print-report__wallets dd {
+  grid-column: 2 / -1;
   color: var(--color-red);
-  font-size: 50px;
+  font-size: 44px;
   font-variant-numeric: tabular-nums;
-  text-align: right;
   white-space: nowrap;
 }
 
+.print-report__wallets dd small {
+  grid-column: 1 / -1;
+  text-align: right;
+}
+
 .print-report__wallets dd b {
-  display: inline-block;
-  min-width: calc(var(--digits) * 1ch);
   font-weight: 400;
   text-align: right;
 }

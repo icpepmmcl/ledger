@@ -110,9 +110,7 @@ export function renderReport(report: FinancialReport, details: ReportDetails, as
     .map((wallet) => ({ ...wallet, shown: details.counted?.get(wallet.id) ?? wallet.closing }))
     .filter((wallet) => wallet.shown || wallet.closing);
   const total = wallets.reduce((sum, wallet) => sum + wallet.shown, 0);
-  // Every wallet figure gets the same width, so each PHP starts in the same place.
   const figure = (cents: number): string => formatAmount(cents / 100);
-  const digits = Math.max(1, ...wallets.map((wallet) => figure(wallet.shown).length));
   const pages: typeof rows[] = [];
   const perPage = tall ? Math.max(rows.length, 1) : ROWS_PER_PAGE;
   for (let start = 0; start < Math.max(rows.length, 1); start += perPage) pages.push(rows.slice(start, start + perPage));
@@ -172,7 +170,7 @@ export function renderReport(report: FinancialReport, details: ReportDetails, as
           <p class="print-report__url">${LEDGER_URL}</p>
         </div>
       </div>
-      <dl class="print-report__wallets" style="--digits: ${digits}">${wallets.map((wallet) => `
+      <dl class="print-report__wallets">${wallets.map((wallet) => `
         <div><dt>${escapeHtml(wallet.label)}</dt><dd>${difference(wallet.shown - wallet.closing)}<span>PHP</span> <b>${figure(wallet.shown)}</b></dd></div>`).join("")}
       </dl>
       ${headline("Financial trail", report.trail)}
