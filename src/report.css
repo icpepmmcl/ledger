@@ -1,0 +1,461 @@
+/* The financial status poster. It is drawn into an image or a PDF, and printed only if that fails. */
+.print-report {
+  display: none;
+}
+
+/* A square poster. */
+@page report {
+  size: 1920px 1920px;
+  margin: 0;
+}
+
+@media print {
+  body:has(> .print-report) > :not(.print-report) {
+    display: none !important;
+  }
+
+  html:has(.print-report),
+  body:has(> .print-report) {
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    background: #fff;
+  }
+
+  .print-report {
+    display: block;
+    page: report;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+    }
+
+  .print-report__page {
+    break-after: page;
+    }
+
+  .print-report__page:last-child {
+    break-after: auto;
+    }
+}
+
+/* Always the light colors, and keep the red even when the browser would drop backgrounds. */
+.print-report {
+  --color-red: #8c1c18;
+  --color-red-light: #a52a24;
+  --color-red-dark: #6f1411;
+  --color-income: #15692f;
+  --color-expense: #b3261e;
+  --color-ink: #292725;
+  --color-muted: #635d57;
+  --color-line: #e5e1dc;
+  --color-surface: #ffffff;
+  --report-radius: 36px;
+  --report-fill: linear-gradient(135deg, var(--color-red-light), var(--color-red-dark));
+  --font-body: "Ledger Numbers", "Instrument Serif", Georgia, serif;
+  --font-display: var(--font-body);
+  --font-label: "Ledger Numbers", "Bona Nova SC", Georgia, serif;
+  color: var(--color-ink);
+  font-family: var(--font-label);
+  font-feature-settings: "lnum";
+  font-synthesis: none;
+  line-height: 1.3;
+  text-align: left;
+}
+
+.print-report * {
+  box-sizing: border-box;
+}
+
+.print-report :is(h1, h2, h3, p, dl, dd) {
+  margin: 0;
+  font-weight: 400;
+}
+
+.print-report__page {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  gap: 24px;
+  box-sizing: border-box;
+  width: 1920px;
+  height: 1920px;
+  padding: 48px;
+  overflow: hidden;
+  background: #f5f5f7;
+}
+
+.print-report__watermark {
+  position: absolute;
+  z-index: -1;
+  top: 250px;
+  right: -420px;
+  width: 1400px;
+  opacity: 0.05;
+}
+
+.print-report__main {
+  grid-column: 1 / 3;
+}
+
+.print-report__main,
+.print-report__side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.print-report h1 {
+  color: var(--color-red);
+  font-family: var(--font-display);
+  font-size: 58px;
+  line-height: 1.15;
+}
+
+.print-report table {
+  width: 100%;
+  margin-top: 28px;
+  overflow: hidden;
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: var(--report-radius);
+  background: var(--color-surface);
+  table-layout: fixed;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.print-report th {
+  height: 88px;
+  background: var(--color-red);
+  color: #fff;
+  font-size: 36px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+}
+
+.print-report th:first-child {
+  width: 40%;
+}
+
+/* Fewer rows are taller; a full page stays inside the space above the totals. */
+.print-report td {
+  height: calc(var(--body) / var(--rows));
+  padding: 0 16px;
+  border-top: 1px solid var(--color-line);
+  font-size: min(42px, calc(420px / var(--rows)));
+  white-space: nowrap;
+}
+
+.print-report td:first-child {
+  padding-left: 32px;
+  font-family: var(--font-body);
+  font-size: min(40px, calc(400px / var(--rows)));
+  line-height: 1.1;
+  text-align: left;
+  white-space: normal;
+}
+
+.print-report td span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* The fonts have no italic of their own, so the browser slants them. */
+.print-report__flagged td {
+  font-style: italic;
+  font-synthesis: style;
+}
+
+.print-report__out {
+  color: var(--color-expense);
+}
+
+.print-report__in {
+  color: var(--color-income);
+}
+
+.print-report__footnotes {
+  margin: 14px 0 0;
+  padding: 0 8px;
+  color: var(--color-muted);
+  font-family: var(--font-body);
+  font-size: 30px;
+  list-style: none;
+}
+
+.print-report__footnotes li {
+  display: flex;
+  gap: 16px;
+  line-height: 1.2;
+  margin-top: 6px;
+}
+
+.print-report__footnotes b {
+  flex: none;
+  min-width: 40px;
+  color: var(--color-red);
+  font-weight: 400;
+}
+
+.print-report__footnotes span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.print-report__count {
+  margin-top: 14px !important;
+  color: var(--color-muted);
+  font-size: 26px;
+  text-align: center;
+}
+
+.print-report__side header {
+  text-align: right;
+}
+
+.print-report__heading {
+  color: var(--color-red);
+  font-size: 44px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.print-report__asof {
+  font-size: 34px;
+  text-transform: uppercase;
+}
+
+.print-report__by {
+  margin-top: 16px !important;
+  color: var(--color-muted);
+  font-size: 28px;
+}
+
+.print-report__by em {
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: 34px;
+}
+
+.print-report__cards {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 24px;
+  min-height: 0;
+  margin-top: 32px;
+  overflow: hidden;
+}
+
+.print-report__note,
+.print-report__status {
+  flex: none;
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: var(--report-radius);
+  background: var(--color-surface);
+}
+
+.print-report__note {
+  padding: 28px 36px;
+  overflow-wrap: anywhere;
+}
+
+.print-report h2 {
+  color: var(--color-red);
+  font-family: var(--font-display);
+  font-size: 48px;
+}
+
+.print-report__note p {
+  margin-top: 8px !important;
+  font-family: var(--font-body);
+  font-size: 40px;
+  line-height: 1.2;
+  white-space: pre-line;
+}
+
+.print-report__status h3 {
+  overflow: hidden;
+  padding: 12px 36px;
+  background: var(--color-red);
+  color: #fff;
+  font-size: 34px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.print-report__status p {
+  padding: 14px 36px 10px;
+  color: var(--color-muted);
+  font-size: 32px;
+}
+
+.print-report__status strong {
+  color: var(--color-red);
+  font-size: 44px;
+  font-weight: 400;
+}
+
+.print-report__progress {
+  height: 16px;
+  margin: 0 36px 22px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-line);
+}
+
+.print-report__progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--report-fill);
+}
+
+/* Bottom rows share the three columns: the QR card beside the wallets, then three boxes of one size. */
+.print-report__link {
+  display: flex;
+  grid-column: 1 / 3;
+  align-items: center;
+  gap: 48px;
+  padding: 24px 40px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--report-radius);
+  background: var(--color-surface);
+}
+
+.print-report__link img {
+  width: 260px;
+  height: 260px;
+}
+
+.print-report__link h2 {
+  font-family: var(--font-label);
+  font-size: 48px;
+  text-transform: uppercase;
+}
+
+.print-report__link p {
+  margin-top: 12px !important;
+  color: var(--color-muted);
+  font-family: var(--font-body);
+  font-size: 36px;
+}
+
+.print-report__link .print-report__url {
+  margin-top: 0 !important;
+  color: var(--color-ink);
+  font-size: 46px;
+}
+
+.print-report__wallets {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  border: 1px solid var(--color-line);
+  border-radius: var(--report-radius);
+  background: var(--color-surface);
+}
+
+.print-report__wallets:empty {
+  display: none;
+}
+
+.print-report__wallets div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 14px 36px;
+}
+
+.print-report__wallets div + div {
+  border-top: 1px solid var(--color-line);
+}
+
+.print-report__wallets dt {
+  color: var(--color-muted);
+  font-size: 30px;
+  white-space: nowrap;
+}
+
+.print-report__wallets dd {
+  color: var(--color-red);
+  font-size: 50px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.print-report__wallets dd b {
+  display: inline-block;
+  min-width: calc(var(--digits) * 1ch);
+  font-weight: 400;
+  text-align: right;
+}
+
+.print-report small {
+  display: block;
+  font-size: 24px;
+  line-height: 1.1;
+  opacity: 0.8;
+}
+
+.print-report__total {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 232px;
+  padding: 22px 36px;
+  border-radius: var(--report-radius);
+  background: var(--report-fill);
+  color: #fff;
+}
+
+.print-report__total span {
+  font-size: 28px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* The difference sits below without moving the amount, so both headline figures share a line. */
+.print-report__total small {
+  position: absolute;
+  bottom: 16px;
+  left: 36px;
+}
+
+.print-report__total strong {
+  margin: auto 0 24px;
+  font-weight: 400;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.print-report__audit {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  height: 232px;
+  border: 4px solid var(--color-red);
+  border-radius: var(--report-radius);
+  background: var(--color-surface);
+  color: var(--color-red);
+  font-size: 34px;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.print-report__audit--done {
+  border-color: var(--color-income);
+  color: var(--color-income);
+}
