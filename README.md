@@ -61,7 +61,7 @@ npm install
 npm run dev
 ```
 
-Open the address printed in the terminal. The development server always uses an **in-memory mock ledger**, even when accessed from another device. Sign in with any username and password; do not use real credentials. Mock changes and files are lost on reload and never reach Supabase or Google Drive. A production build served on localhost also uses the mock.
+Open the address printed in the terminal. The development server always uses an **in-memory mock ledger**, even when accessed from another device. Sign in with any username and password; do not use real credentials. Mock changes and files are lost on reload and never reach Supabase or Google Drive. **Mock Transactions**, in the + menu, adds a batch of random records that includes every kind of entry, with receipts and collections. A production build served on localhost also uses the mock.
 
 ```powershell
 npm test       # Run tests

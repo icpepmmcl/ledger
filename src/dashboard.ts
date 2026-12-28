@@ -127,6 +127,8 @@ export class Dashboard {
     snapshot: LedgerSnapshot,
     private readonly changePassword: ChangePassword,
     private readonly mockMode = false,
+    // Only the mock ledger can be filled with random records.
+    private readonly addMockData: (() => Promise<LedgerSnapshot>) | null = null,
   ) {
     this.setSnapshot(snapshot);
   }
@@ -200,6 +202,26 @@ export class Dashboard {
       close.disabled = false;
       if (editKind) editKind.inert = false;
       modal.removeEventListener("cancel", preventCancel);
+    }
+  }
+
+  private async fillWithMockData(): Promise<void> {
+    if (this.saving || !this.addMockData) return;
+    this.saving = true;
+    try {
+      const before = this.live.transactions.length;
+      const snapshot = await this.addMockData();
+      if (!this.active) return;
+      const viewState = this.captureViewState?.();
+      this.setSnapshot(snapshot);
+      this.cleanupDashboard?.();
+      this.renderDashboard(undefined, viewState);
+      showToast(`Added ${snapshot.transactions.length - before} mock transactions.`, "info");
+    } catch (error) {
+      console.error("Could not add mock transactions.", error);
+      showToast("Could not add mock transactions.", "error");
+    } finally {
+      this.saving = false;
     }
   }
 
@@ -540,6 +562,7 @@ export class Dashboard {
           >+</button>
           <div class="fab-actions" id="fab-actions">
             <button class="fab-action" type="button" data-action="account">Add Account</button>
+            ${this.addMockData ? '<button class="fab-action" type="button" data-action="mock">Mock Transactions</button>' : ""}
             ${availableWallets.length >= 2 ? '<button class="fab-action" type="button" data-action="transaction" data-type="transfer">Transfer</button>' : ""}
             ${visiblePositions.length > 0 ? `
               <button class="fab-action" type="button" data-action="transaction" data-type="income">Add Income</button>
@@ -2037,7 +2060,9 @@ export class Dashboard {
       action.addEventListener("click", () => {
         const date = actionDate;
         setMenuOpen(false);
-        if (action.dataset.action === "account") {
+        if (action.dataset.action === "mock") {
+          void this.fillWithMockData();
+        } else if (action.dataset.action === "account") {
           accountForm.reset();
           accountOpeningDate.value = date >= EARLIEST_LEDGER_DATE && date <= todayKey ? date : todayKey;
           accountWallets.querySelectorAll<HTMLElement>("[data-wallet-type]:not([data-wallet-type='Cash'])").forEach((row) => row.remove());

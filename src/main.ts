@@ -8,6 +8,7 @@ import { startPageScrollbar } from "./page-scrollbar";
 import { toPublicLedger } from "./public-ledger-data";
 import { isMockEnvironment, MockLedger, mockCatalog } from "./mock-ledger";
 import { withDemoRecords } from "./mock-demo";
+import { addMockTransactions, drawReceipt } from "./mock-random";
 import { readSupabaseConfig } from "./supabase-config";
 import "./styles.css";
 
@@ -33,7 +34,8 @@ async function initApp(): Promise<void> {
         const dashboard = new Dashboard(root, async () => {
           dashboard.destroy();
           await transitionWithLoader(showLogin);
-        }, mockCatalog, ledger, snapshot, async () => ({ othersSignedOut: true }), true);
+        }, mockCatalog, ledger, snapshot, async () => ({ othersSignedOut: true }), true,
+          () => addMockTransactions(ledger, drawReceipt));
         await transitionWithLoader(() => dashboard.render());
       });
     };
