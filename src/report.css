@@ -165,6 +165,20 @@
   -webkit-line-clamp: 2;
 }
 
+/* The tall page for the saved image. Its text stays readable however many lines there are. */
+.print-report__page--tall {
+  height: auto;
+  min-height: 1920px;
+}
+
+.print-report__page--tall td {
+  font-size: max(30px, min(42px, calc(420px / var(--rows))));
+}
+
+.print-report__page--tall td:first-child {
+  font-size: max(29px, min(40px, calc(400px / var(--rows))));
+}
+
 /* The fonts have no italic of their own, so the browser slants them. */
 .print-report__flagged td {
   font-style: italic;

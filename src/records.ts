@@ -162,20 +162,24 @@ export function setupRecords(
       }
       if (input.value) amounts.set(input.dataset.wallet!, Math.round(Number(input.value) * 100));
     }
-    const html = renderReport(buildReport(wallets, transactions, collections, dates.from, dates.to), {
+    const report = buildReport(wallets, transactions, collections, dates.from, dates.to);
+    const reportDetails = {
       counted: amounts,
       asOf: time + longDate(dates.to),
       preparedBy: value("#records-by"),
       note: value("#records-note"),
       audited: modal.querySelector<HTMLInputElement>("#records-audited")!.checked,
-    }, { qr: asset("assets/ledger-qr.svg"), watermark: asset("assets/logo_cut_red.png") });
+    };
+    const assets = { qr: asset("assets/ledger-qr.svg"), watermark: asset("assets/logo_cut_red.png") };
+    // The image is one tall picture; the PDF and the print window use square pages.
+    const html = renderReport(report, reportDetails, assets);
     const name = `financial-status-${dates.to}`;
     const entries = receipt ? receiptEntries(transactions, dates.from, dates.to) : [];
     modal.close();
     const overlay = showProgress(choice === "pdf" ? "Preparing PDF…" : "Preparing image…");
     const saving = choice === "pdf"
       ? savePdf(html, name, { entries, load: receipt! }, overlay.detail)
-      : saveImage(html, name).then(() => 0);
+      : saveImage(renderReport(report, reportDetails, assets, true), name).then(() => 0);
     void saving
       .then((missing) => {
         overlay.close();

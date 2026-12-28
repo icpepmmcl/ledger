@@ -1,5 +1,3 @@
--- Database structure exported with export-schema.sql. Contains no records.
-
 set check_function_bodies = off;
 
 create extension if not exists pgcrypto with schema extensions;
@@ -106,6 +104,14 @@ create table public.ledger_transaction_edits (
   title_value text,
   is_date_edit boolean not null,
   date_value date
+);
+
+create table public.ledger_transaction_flags (
+  transaction_id uuid not null,
+  note text not null,
+  created_by uuid not null,
+  created_by_position text not null,
+  created_at timestamp with time zone not null
 );
 
 create table public.ledger_transaction_notes (
@@ -1347,6 +1353,22 @@ end
 $function$
 ;
 
+CREATE OR REPLACE FUNCTION public.ledger_flags()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+begin
+  if public.ledger_position(false) is null then
+    raise exception 'You do not have access to the ledger.' using errcode = '42501';
+  end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('transactionId', transaction_id, 'note', note))
+    from public.ledger_transaction_flags), '[]'::jsonb);
+end
+$function$
+;
+
 CREATE OR REPLACE FUNCTION public.ledger_notify_realtime_change()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -1492,6 +1514,36 @@ begin
   on conflict (object_key) do nothing;
   select drive_id into strict result from public.ledger_drive_object_ids where object_key = p_key;
   return result;
+end
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.ledger_set_flag(p_transaction_id uuid, p_note text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+declare
+  officer text := public.ledger_position(true);
+  wanted text := btrim(p_note);
+begin
+  if officer is null then
+    raise exception 'Your officer position cannot change the ledger.' using errcode = '42501';
+  end if;
+  if not exists (select 1 from public.ledger_transactions where id = p_transaction_id) then
+    raise exception 'The transaction was not found.';
+  end if;
+  if wanted is null then
+    delete from public.ledger_transaction_flags where transaction_id = p_transaction_id;
+  elsif length(wanted) not between 1 and 200 then
+    raise exception 'Explain the flag in 200 characters or fewer.';
+  else
+    insert into public.ledger_transaction_flags (transaction_id, note, created_by, created_by_position)
+    values (p_transaction_id, wanted, auth.uid(), officer)
+    on conflict (transaction_id) do update set note = excluded.note, created_by = excluded.created_by,
+      created_by_position = excluded.created_by_position, created_at = now();
+  end if;
 end
 $function$
 ;
@@ -1896,6 +1948,8 @@ alter table public.ledger_transaction_edits alter column is_date_edit set defaul
 
 alter table public.ledger_transaction_edits alter column is_title_edit set default false;
 
+alter table public.ledger_transaction_flags alter column created_at set default now();
+
 alter table public.ledger_transactions alter column created_at set default now();
 
 alter table public.ledger_transactions alter column id set default gen_random_uuid();
@@ -1972,6 +2026,10 @@ alter table public.ledger_transaction_edits add constraint ledger_transaction_ed
 
 alter table public.ledger_transaction_edits add constraint ledger_transaction_edits_reason_length_check CHECK ((length(reason) <= 550));
 
+alter table public.ledger_transaction_flags add constraint ledger_transaction_flags_note_check CHECK (((length(note) >= 1) AND (length(note) <= 200)));
+
+alter table public.ledger_transaction_flags add constraint ledger_transaction_flags_pkey PRIMARY KEY (transaction_id);
+
 alter table public.ledger_transaction_notes add constraint ledger_transaction_notes_note_check CHECK (((note IS NULL) OR ((length(note) >= 1) AND (length(note) <= 500))));
 
 alter table public.ledger_transaction_notes add constraint ledger_transaction_notes_pkey PRIMARY KEY (transaction_id);
@@ -2041,6 +2099,8 @@ alter table public.ledger_requests add constraint ledger_requests_user_id_fkey F
 alter table public.ledger_transaction_edits add constraint ledger_transaction_edits_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id);
 
 alter table public.ledger_transaction_edits add constraint ledger_transaction_edits_transaction_id_fkey FOREIGN KEY (transaction_id) REFERENCES ledger_transactions(id);
+
+alter table public.ledger_transaction_flags add constraint ledger_transaction_flags_transaction_id_fkey FOREIGN KEY (transaction_id) REFERENCES ledger_transactions(id);
 
 alter table public.ledger_transaction_notes add constraint ledger_transaction_notes_transaction_id_fkey FOREIGN KEY (transaction_id) REFERENCES ledger_transactions(id) ON DELETE CASCADE;
 
@@ -2112,6 +2172,8 @@ CREATE TRIGGER ledger_no_truncate BEFORE TRUNCATE ON public.ledger_transaction_e
 
 CREATE TRIGGER ledger_permanent BEFORE DELETE OR UPDATE ON public.ledger_transaction_edits FOR EACH ROW EXECUTE FUNCTION ledger_block_change();
 
+CREATE TRIGGER ledger_notify_realtime_change AFTER INSERT OR DELETE OR UPDATE ON public.ledger_transaction_flags FOR EACH STATEMENT EXECUTE FUNCTION ledger_notify_realtime_change();
+
 CREATE TRIGGER ledger_no_truncate BEFORE TRUNCATE ON public.ledger_transaction_notes FOR EACH STATEMENT EXECUTE FUNCTION ledger_block_change();
 
 CREATE TRIGGER ledger_permanent BEFORE DELETE ON public.ledger_transaction_notes FOR EACH ROW EXECUTE FUNCTION ledger_block_change();
@@ -2161,6 +2223,8 @@ alter table public.ledger_receipt_versions enable row level security;
 alter table public.ledger_requests enable row level security;
 
 alter table public.ledger_transaction_edits enable row level security;
+
+alter table public.ledger_transaction_flags enable row level security;
 
 alter table public.ledger_transaction_notes enable row level security;
 
@@ -2236,6 +2300,8 @@ revoke all on function public.ledger_commit_receipt(p_request_id uuid, p_actor u
 
 revoke all on table public.ledger_drive_object_ids from public, anon, authenticated, service_role;
 
+revoke all on function public.ledger_flags() from public, anon, authenticated, service_role;
+
 revoke all on table public.ledger_note_edits from public, anon, authenticated, service_role;
 
 revoke all on sequence public.ledger_note_edits_id_seq from public, anon, authenticated, service_role;
@@ -2260,6 +2326,8 @@ revoke all on table public.ledger_requests from public, anon, authenticated, ser
 
 revoke all on function public.ledger_reserve_drive_id(p_key text, p_drive_id text) from public, anon, authenticated, service_role;
 
+revoke all on function public.ledger_set_flag(p_transaction_id uuid, p_note text) from public, anon, authenticated, service_role;
+
 revoke all on function public.ledger_snapshot() from public, anon, authenticated, service_role;
 
 revoke all on function public.ledger_snapshot_before_collection_lifecycle() from public, anon, authenticated, service_role;
@@ -2273,6 +2341,8 @@ revoke all on function public.ledger_snapshot_before_notes() from public, anon, 
 revoke all on table public.ledger_transaction_edits from public, anon, authenticated, service_role;
 
 revoke all on sequence public.ledger_transaction_edits_id_seq from public, anon, authenticated, service_role;
+
+revoke all on table public.ledger_transaction_flags from public, anon, authenticated, service_role;
 
 revoke all on table public.ledger_transaction_notes from public, anon, authenticated, service_role;
 
@@ -2348,11 +2418,15 @@ grant execute on function public.ledger_collection_apply(p_request_id uuid, p_ac
 
 grant execute on function public.ledger_commit_receipt(p_request_id uuid, p_actor uuid, p_transaction_id uuid, p_file_id text, p_file_name text, p_mime_type text, p_signature text, p_reason text) to service_role;
 
+grant execute on function public.ledger_flags() to authenticated;
+
 grant execute on function public.ledger_receipt_context(p_transaction_id uuid, p_request_id uuid) to authenticated;
 
 grant execute on function public.ledger_receipt_file(p_transaction_id uuid, p_edit_id text) to authenticated;
 
 grant execute on function public.ledger_reserve_drive_id(p_key text, p_drive_id text) to service_role;
+
+grant execute on function public.ledger_set_flag(p_transaction_id uuid, p_note text) to authenticated;
 
 grant execute on function public.ledger_snapshot() to authenticated;
 

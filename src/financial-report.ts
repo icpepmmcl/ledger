@@ -81,6 +81,7 @@ export type ReportAssets = { qr: string; watermark: string };
 
 export const LEDGER_URL = "icpepmmcl.github.io/ledger/";
 const ROWS_PER_PAGE = 14;
+const ROW_HEIGHT = 68;
 
 const amount = (cents: number): string => `${cents < 0 ? "−" : ""}PHP ${formatAmount(Math.abs(cents) / 100)}`;
 
@@ -99,7 +100,8 @@ function headline(label: string, cents: number, off = 0): string {
       </div>`;
 }
 
-export function renderReport(report: FinancialReport, details: ReportDetails, assets: ReportAssets): string {
+// A tall report is one page that grows downward to hold every line; otherwise it is split into squares.
+export function renderReport(report: FinancialReport, details: ReportDetails, assets: ReportAssets, tall = false): string {
   const rows = [
     ...(report.opening ? [{ label: "Treasury from last report", outflow: 0, inflow: report.opening, flags: [] }] : []),
     ...report.events,
@@ -112,7 +114,8 @@ export function renderReport(report: FinancialReport, details: ReportDetails, as
   const figure = (cents: number): string => formatAmount(cents / 100);
   const digits = Math.max(1, ...wallets.map((wallet) => figure(wallet.shown).length));
   const pages: typeof rows[] = [];
-  for (let start = 0; start < Math.max(rows.length, 1); start += ROWS_PER_PAGE) pages.push(rows.slice(start, start + ROWS_PER_PAGE));
+  const perPage = tall ? Math.max(rows.length, 1) : ROWS_PER_PAGE;
+  for (let start = 0; start < Math.max(rows.length, 1); start += perPage) pages.push(rows.slice(start, start + perPage));
 
   const note = details.note.trim();
   const box = note || report.statuses.length ? `
@@ -132,9 +135,10 @@ export function renderReport(report: FinancialReport, details: ReportDetails, as
     const page = rows.map((row) => ({ ...row, footnotes: row.flags.map((flag) => ({ ...flag, mark: "*".repeat(++marked) })) }));
     const footnotes = page.flatMap((row) => row.footnotes);
     // Footnotes and extra wallets take room from the table.
-    const height = Math.max(480, 960 - footnotes.length * 52 - Math.max(0, wallets.length - 3) * 100);
+    // On a tall page the rows keep their size and the page grows instead.
+    const height = Math.max(480, 960 - footnotes.length * 52 - Math.max(0, wallets.length - 3) * 100, tall ? page.length * ROW_HEIGHT : 0);
     return `
-    <article class="print-report__page">
+    <article class="print-report__page${tall ? " print-report__page--tall" : ""}">
       <img class="print-report__watermark" src="${escapeHtml(assets.watermark)}" alt="" />
       <div class="print-report__main">
         <h1>Relevant events as of<br />${longDate(report.from)} to ${longDate(report.to)}</h1>

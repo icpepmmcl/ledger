@@ -76,6 +76,10 @@ test("a long report continues on another page", () => {
   const html = renderReport(buildReport(wallets, many, [], "2026-09-01", "2026-09-10"), details, assets);
   assert.equal(html.match(/<article/g)?.length, 2);
   assert.match(html, /Page 2 of 2/);
+  const tall = renderReport(buildReport(wallets, many, [], "2026-09-01", "2026-09-10"), details, assets, true);
+  assert.equal(tall.match(/<article/g)!.length, 1);
+  assert.equal(tall.match(/<tr/g)!.length, html.match(/<tr/g)!.length - 1);
+  assert.doesNotMatch(tall, /Page 1 of/);
 });
 
 test("the spreadsheet keeps accents, quotes text and disarms formulas", () => {
